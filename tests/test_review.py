@@ -4,8 +4,11 @@ import io
 import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 from scripts import review as app
 
@@ -38,6 +41,82 @@ class ReviewTests(unittest.TestCase):
         draft = self.home / "input.json"
         draft.write_bytes(app.encode(row))
         self.call("add", str(draft))
+
+    def test_web_retry_cli_compatibility_and_snapshot(self):
+        self.add(self.example[0])
+        initial = self.view.read_bytes()
+        request = str(uuid4())
+        note = dict(type="learn", scope="教学", title="比较资料", results=["给出两个版本"],
+                    learning=self.learn, agent=self.agent, tags=[" v1 ", "v1"])
+        ref = app.save_web(self.home, request, note)
+        self.assertEqual(self.view.read_bytes(), initial)
+        self.assertEqual(json.loads(self.call("status"))["start"], self.example[0]["at"])
+        self.assertEqual(app.save_web(self.home, request.upper(), note), ref)
+        self.assertNotIn("start", note)
+        with self.assertRaisesRegex(ValueError, "其他内容"):
+            app.save_web(self.home, request, dict(note, title="无关内容"))
+        feedback = dict(type="agent", scope="教学", title="再次校验", results=["复测了两个版本"],
+                        followups=[dict(ref=ref, kind="agent", status="有效", evidence="未错合并"),
+                                   dict(ref=ref, kind="practice", status="已验证", evidence="能独立判断")])
+        second = app.save_web(self.home, str(uuid4()), feedback)
+        self.assertLess(ref, second)
+        self.assertEqual(app.save_web(self.home, request, note), ref)
+        data = app.snapshot(self.home)
+        self.assertEqual(len(data["rows"]), 3)
+        self.assertEqual(data["rows"][1]["state"], {"practice": "已验证", "agent": "有效"})
+        self.assertEqual(data["rows"][1]["tags"], ["v1"])
+        self.assertEqual(data["bytes"], self.log.stat().st_size)
+        self.assertNotIn(request, json.dumps(data))
+        self.assertEqual(json.loads(self.call("recall", "v1", "--for", "work").splitlines()[0])["ref"], ref)
+        self.call("render")
+        rendered = self.view.read_text(encoding="utf-8").split('id="data">', 1)[1].split("</script>", 1)[0]
+        self.assertEqual(json.loads(rendered), data)
+        self.assertEqual(json.loads(self.call("status"))["start"], self.example[0]["at"])
+
+    def test_parallel_retries_share_one_web_record(self):
+        request = str(uuid4())
+        note = dict(type="agent", scope="教学", title="确认版本", results=["先查版本"], agent=self.agent)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: app.save_web(self.home, request, note), range(2)))
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(len(app.snapshot(self.home)["rows"]), 1)
+        self.assertEqual(app.read_log(self.log)[results[0]]["request_id"], request)
+        self.assertFalse((self.home / ".review.lock").exists())
+
+    def test_web_rejects_bad_metadata_and_preserves_capacity(self):
+        request = str(uuid4())
+        entry = dict(type="learn", scope="教学", title="确认版本", results=["先查版本"], learning=self.learn)
+        with self.assertRaises(ValueError):
+            self.add(dict(self.example[0], request_id=request, type="learn"))
+        with self.assertRaises(ValueError):
+            app.save_web(self.home, "not-a-uuid", entry)
+        for change in (dict(type="review"), dict(request_id=request), dict(raw_message="未授权"),
+                       dict(start=self.example[0]["start"]), dict(at=self.example[0]["at"])):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                app.save_web(self.home, request, dict(entry, **change))
+        self.assertFalse(self.log.exists())
+        self.add(self.example[0])
+        before = self.log.read_bytes()
+        for cap, n in (("ENTRY_LIMIT", 15), ("LOG_LIMIT", len(before) + 1), ("VIEW_LIMIT", 100)):
+            with patch.object(app, cap, n), self.assertRaises(ValueError):
+                app.save_web(self.home, request, entry)
+            self.assertEqual(self.log.read_bytes(), before)
+
+    def test_web_same_second_collision_waits_only_for_next_second(self):
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        self.add(dict(self.example[0], at=now.isoformat()))
+        note = dict(type="agent", scope="教学", title="确认版本", results=["先查版本"], agent=self.agent)
+        with patch.object(app, "datetime", wraps=datetime) as clock, patch.object(app.time, "sleep") as pause:
+            later = now + timedelta(seconds=1)
+            clock.now.side_effect = [now + timedelta(milliseconds=750), later, later]
+            app.save_web(self.home, str(uuid4()), note)
+            pause.assert_called_once_with(.25)
+        self.assertEqual(app.instant(app.snapshot(self.home)["rows"][-1]["at"]), later)
+        with patch.object(app, "datetime", wraps=datetime) as clock, patch.object(app.time, "sleep") as pause:
+            clock.now.return_value = now
+            with self.assertRaisesRegex(ValueError, "本机时间"):
+                app.save_web(self.home, str(uuid4()), note)
+            pause.assert_not_called()
 
     def test_init_creates_empty_home_and_preserves_existing_data(self):
         self.call("init")

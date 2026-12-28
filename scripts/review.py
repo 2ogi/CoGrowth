@@ -5,9 +5,10 @@ import os
 import re
 import sys
 import tempfile
+import time
 from collections import Counter
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from heapq import nsmallest
 from itertools import islice
 from pathlib import Path
@@ -23,6 +24,7 @@ VIEW_LIMIT = 5 * 1024 * 1024
 CHANGE_STATES = ("待判断", "观察中", "已采纳", "有效", "无效", "已拒绝")
 STATES = {"practice": ("待练习", "再练习", "已验证"), "change": CHANGE_STATES, "agent": CHANGE_STATES}
 ITEMS = {"practice": "learning", "change": "change", "agent": "agent"}
+REQUEST_ID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.I)
 
 
 def require(condition, reason):
@@ -94,9 +96,18 @@ def key(row):
     return instant(row["at"]).strftime("%Y%m%dT%H%M%SZ")
 
 
-def validate(row, index):
+def web_id(value):
+    require(isinstance(value, str) and REQUEST_ID.fullmatch(value), "请求编号须为 UUID")
+    return value.lower()
+
+
+def validate(row, index, *, stored=False):
+    optional = ("type", "learning", "change", "agent", "followups", "partial", "tags", "metrics")
     fields(row, ("start", "at", "scope", "title", "results"),
-           ("type", "learning", "change", "agent", "followups", "partial", "tags", "metrics"))
+           optional + ("request_id",) if stored else optional)
+    if "request_id" in row:
+        row["request_id"] = web_id(row["request_id"])
+        require(row.get("type") in ("learn", "agent"), "网页记录须为 learn 或 agent")
     require(row.get("type", "review") in ("review", "learn", "agent"), "type 须为 review、learn 或 agent")
     require(type(row.get("partial", False)) is bool, "partial 必须为布尔值")
     if "tags" in row:
@@ -143,20 +154,31 @@ def encode(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
 
 
-def read_log(path):
+def load_log(path):
     index = {}
-    if path.exists():
-        require(path.stat().st_size <= LOG_LIMIT, "日志超出上限，请先检查文件")
-        with path.open("rb") as stream:
-            for n, line in enumerate(stream, 1):
-                try:
-                    require(len(line) <= ENTRY_LIMIT, "记录过大")
-                    row = json.loads(line)
-                    validate(row, index)
-                    index[key(row)] = row
-                except ValueError as exc:
-                    raise ValueError(f"日志第 {n} 行异常，保留原文件。{exc}") from exc
-    return index
+    requests = set()
+    if not path.exists():
+        return index, 0
+    with path.open("rb") as stream:
+        # Measure the opened file, even if a concurrent writer replaces the path.
+        size = os.fstat(stream.fileno()).st_size
+        require(size <= LOG_LIMIT, "日志超出上限，请先检查文件")
+        for n, line in enumerate(stream, 1):
+            try:
+                require(len(line) <= ENTRY_LIMIT, "记录过大")
+                row = json.loads(line)
+                validate(row, index, stored=True)
+                if "request_id" in row:
+                    require(row["request_id"] not in requests, "请求编号重复")
+                    requests.add(row["request_id"])
+                index[key(row)] = row
+            except ValueError as exc:
+                raise ValueError(f"日志第 {n} 行异常，保留原文件。{exc}") from exc
+    return index, size
+
+
+def read_log(path):
+    return load_log(path)[0]
 
 
 def latest_feedback(index):
@@ -175,10 +197,23 @@ def current(index):
     return statuses
 
 
-def page(index, size, demo):
+def dashboard_data(index, size, demo):
     statuses = current(index)
-    data = {"rows": [dict(row, id=ref, state=statuses[ref]) for ref, row in index.items()],
-            "bytes": size, "limit": LOG_LIMIT, "demo": demo}
+    rows = []
+    for ref, row in index.items():
+        item = dict(row, id=ref, state=statuses[ref])
+        item.pop("request_id", None)
+        rows.append(item)
+    return {"rows": rows, "bytes": size, "limit": LOG_LIMIT, "demo": demo}
+
+
+def snapshot(home: Path) -> dict:
+    index, size = load_log(private_home(home) / "reviews.jsonl")
+    return dashboard_data(index, size, False)
+
+
+def page(index, size, demo):
+    data = dashboard_data(index, size, demo)
     # The data block is inert. Prevent an HTML closing tag inside any user text.
     payload = encode(data).decode().replace("<", r"\u003c")
     template = TEMPLATE.read_text(encoding="utf-8")
@@ -285,13 +320,18 @@ def set_baseline(home, index):
 
 
 @contextmanager
-def locked(home):
+def locked(home, *, wait=0):
     home.mkdir(parents=True, exist_ok=True)
     lock = home / ".review.lock"
-    try:
-        handle = lock.open("x")
-    except FileExistsError:
-        raise ValueError("写入中。异常退出后须确认没有其他写入进程再移除 .review.lock") from None
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            handle = lock.open("x")
+            break
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                raise ValueError("写入中。异常退出后须确认没有其他写入进程再移除 .review.lock") from None
+            time.sleep(.05)
     try:
         handle.close()
         yield
@@ -313,6 +353,59 @@ def init(home: Path) -> Path:
             set_baseline(home, index)
         atomic(dashboard, html)
         return dashboard
+
+
+def append_record(log, index, entry, *, request_id=None):
+    """Caller holds the archive lock. Check both size budgets before replacing the log."""
+    validate(entry, index)
+    require(instant(entry["at"]) <= datetime.now(timezone.utc), "截止时间不能在未来")
+    if request_id is not None:
+        entry["request_id"] = request_id
+    require(len(encode(entry)) + 1 <= ENTRY_LIMIT, "编码后的记录超过 12 KiB")
+    updated = {**index, key(entry): entry}
+    content = b"".join(encode(r) + b"\n" for r in updated.values())
+    require(len(content) <= LOG_LIMIT, "日志将超过 4 MiB，已停止写入并保留历史")
+    html = page(updated, len(content), False)
+    if request_id is not None and not index:
+        set_baseline(log.parent, index)
+    atomic(log, content)
+    return html, len(content)
+
+
+def web_time(index):
+    # Identifiers have one-second precision. Never allocate a future timestamp.
+    now = datetime.now(timezone.utc)
+    if index:
+        last = instant(index[next(reversed(index))]["at"])
+        require(last <= now, "最近记录晚于当前时间，请检查本机时间")
+        wait = (last + timedelta(seconds=1) - now).total_seconds()
+        if wait > 0:
+            time.sleep(wait)
+            now = datetime.now(timezone.utc)
+    return now.astimezone().replace(microsecond=0)
+
+
+def save_web(home: Path, request_id: str, entry: dict) -> str:
+    """Persist a single web action. The live page refreshes via snapshot()."""
+    home = private_home(home)
+    request_id = web_id(request_id)
+    require(isinstance(entry, dict) and entry.get("type") in ("learn", "agent"),
+            "网页记录须为 learn 或 agent")
+    require(not {"start", "at", "request_id"}.intersection(entry), "时间和请求编号由服务端填写")
+    with locked(home, wait=1.3):
+        log = home / "reviews.jsonl"
+        index = read_log(log)
+        for ref, row in reversed(index.items()):
+            if row.get("request_id") == request_id:
+                replay = dict(entry, start=row["start"], at=row["at"], request_id=request_id)
+                if "tags" in replay:
+                    replay["tags"] = unique_tags(replay["tags"])
+                require(replay == row, "请求编号已用于其他内容")
+                return ref
+        end = web_time(index)
+        row = dict(entry, start=(end - timedelta(seconds=1)).isoformat(), at=end.isoformat())
+        append_record(log, index, row, request_id=request_id)
+        return key(row)
 
 
 def window(index, now, baseline=None):
@@ -457,22 +550,17 @@ def run():
                     raw = stream.read(ENTRY_LIMIT + 1)
             require(len(raw) <= ENTRY_LIMIT, "输入超出 12 KiB")
             entry = json.loads(raw.decode("utf-8-sig"))
-            validate(entry, index)
-            require(instant(entry["at"]) <= datetime.now(timezone.utc), "截止时间不能在未来")
-            require(len(encode(entry)) + 1 <= ENTRY_LIMIT, "编码后的记录超过 12 KiB")
-            index[key(entry)] = entry
-        content = b"".join(encode(r) + b"\n" for r in index.values())
-        require(len(content) <= LOG_LIMIT, "日志将超过 4 MiB，已停止写入并保留历史")
-        html = page(index, len(content), False)
-        if opts.action == "add":
-            atomic(log, content)
+            html, size = append_record(log, index, entry)
             print("已保存", key(entry))
+        else:
+            size = log.stat().st_size if log.exists() else 0
+            html = page(index, size, False)
         try:
             atomic(dashboard, html)
         except OSError as exc:
             raise OSError("看板刷新失败，请用 status 核对日志后运行 render") from exc
         print(dashboard)
-        if len(content) >= LOG_LIMIT * .8 or len(html) >= VIEW_LIMIT * .8:
+        if size >= LOG_LIMIT * .8 or len(html) >= VIEW_LIMIT * .8:
             print("接近容量上限，请规划归档")
 
 

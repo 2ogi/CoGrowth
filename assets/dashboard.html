@@ -136,6 +136,11 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:default;transform:none}
 #editGoals[aria-expanded=true]{background:#e8eaff;padding:5px 9px;border-radius:8px}
 .chatIntro h3{margin-bottom:5px;font-weight:600}
 .prompt [data-ask]{margin-top:8px}
+.entryActions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.entryActions .action{padding:7px 13px}
+.entryActions .textlink{margin:0}
+[data-prepare-draft]{margin:-10px 0 24px;padding:7px 12px;border-radius:8px;background:#eef0ff}
+[data-prepare-draft]:hover{background:#e2e4ff}
 @media(min-width:911px) and (max-width:1150px){body:has(#coachOpen) nav{gap:13px}body:has(#coachOpen) .barInner{gap:20px}body:has(#coachOpen) .tools{gap:12px}body:has(#coachOpen) .navitem{font-size:13px}}
 @media(max-width:740px){.coachTop,.coachBody,.coachBottom{padding:14px 16px}.tools{gap:10px}#coachDialog[open]{max-height:94dvh}.coachNotice{font-size:12px}#coachOpen{font-size:13px}#coachOpen .icon{display:none}.coachBottom small{font-size:12px}}
 @media(max-width:390px){body:has(#coachOpen) .brand{font-size:18px;gap:4px}body:has(#coachOpen) .tools .action{padding:8px}body:has(#coachOpen) .tools .icon{display:none}}
@@ -160,7 +165,7 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:default;transform:none}
 (()=>{
 'use strict';
 const $=id=>document.getElementById(id);
-const {rows,bytes,limit,demo}=JSON.parse($('data').textContent);
+let {rows,bytes,limit,demo}=JSON.parse($('data').textContent);
 const session=!demo && location.protocol==='http:' && location.hostname==='127.0.0.1' &&
   document.querySelector('meta[name="cogrowth-session"]')?.content;
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
@@ -228,32 +233,34 @@ function drawOrbit(){
 }
 const tabs={home:'成长总览',learn:'个人学习',agent:'Agent 进化',review:'工作复盘',pending:'待验证'};
 const names={practice:'个人练习',agent:'Agent 策略',change:'项目改进'};
-const refMap=new Map(rows.map(r=>[r.id,r]));
-const strategyEvidence=new Map(),evidenceText=new Map();
-for(const r of rows)for(const f of r.followups||[]){
-  if(f.kind==='agent'&&['有效','无效'].includes(f.status))strategyEvidence.set(f.ref,f.evidence);
-  if(!evidenceText.has(f.ref))evidenceText.set(f.ref,[]);
-  evidenceText.get(f.ref).push(f.evidence);
+function indexes(rows){
+ const strategyEvidence=new Map(),evidenceText=new Map();
+ for(const r of rows)for(const f of r.followups||[]){
+   if(f.kind==='agent'&&['有效','无效'].includes(f.status))strategyEvidence.set(f.ref,f.evidence);
+   if(!evidenceText.has(f.ref))evidenceText.set(f.ref,[]);
+   evidenceText.get(f.ref).push(f.evidence);
+ }
+ const distinct=new Map();
+ for(const r of rows)for(const t of r.tags||[])distinct.set(t,(distinct.get(t)||0)+1);
+ const tags=[...distinct].sort((a,b)=>b[1]-a[1]);
+ const searchText=new Map(rows.map(r=>{
+   const l=r.learning;
+   const fields=[r.title,r.scope,...(r.tags||[]),...r.results,l?.topic,l?.insight,l?.question,l?.practice,
+     ...Object.values(l?.extension||{}),...(l?.diagram?.steps||[]),l?.diagram?.caption,
+     ...Object.values(r.agent||{}),...Object.values(r.change||{}),...(r.metrics||[]).map(m=>m.label),
+     ...(r.followups||[]).map(f=>f.evidence),...(evidenceText.get(r.id)||[])];
+   return [r.id,fields.join('\n').toLowerCase()];
+ }));
+ return {refMap:new Map(rows.map(r=>[r.id,r])),strategyEvidence,searchText,recent:[...rows].reverse(),tags};
 }
-const recent=[...rows].reverse();
+let {refMap,strategyEvidence,searchText,recent,tags}=indexes(rows);
 const time=r=>r.at.slice(0,10).replaceAll('-','.');
 const date=r=>time(r).slice(5).replace('.','/');
 const brief=(s,n)=>s.length>n?s.slice(0,n)+'…':s;
 const done=['已验证','有效','无效','已拒绝'];
 const pending=list=>list.flatMap(r=>Object.entries(r.state).filter(([,s])=>!done.includes(s)).map(([k,s])=>({r,k,s})));
-const distinct=new Map();
-for(const r of rows)for(const t of r.tags||[])distinct.set(t,(distinct.get(t)||0)+1);
-const tags=[...distinct].sort((a,b)=>b[1]-a[1]);
 const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':(n/1048576).toFixed(2)+' MiB';
 let tab='home',active=null,filter='',term='',kind='all',count=12,allTags=false,trendMode='items',mix='raw';
-const searchText=new Map(rows.map(r=>{
-  const l=r.learning;
-  const fields=[r.title,r.scope,...(r.tags||[]),...r.results,l?.topic,l?.insight,l?.question,l?.practice,
-    ...Object.values(l?.extension||{}),...(l?.diagram?.steps||[]),l?.diagram?.caption,
-    ...Object.values(r.agent||{}),...Object.values(r.change||{}),...(r.metrics||[]).map(m=>m.label),
-    ...(r.followups||[]).map(f=>f.evidence),...(evidenceText.get(r.id)||[])];
-  return [r.id,fields.join('\n').toLowerCase()];
-}));
 const visible=()=>recent.filter(r=>(!filter||r.tags?.includes(filter))&&(!term||searchText.get(r.id).includes(term)));
 const styleOf=k=>k==='practice'?'learn':k==='rsi'?'agent':k;
 const mark=k=>'<span class="mark '+styleOf(k)+'">'+icon(styleOf(k))+'</span>';
@@ -261,6 +268,8 @@ const state=(s,k)=>'<span class="state '+k+'">'+esc(s)+'</span>';
 const title=(t,action='')=>'<div class="sectionTitle between"><h2>'+t+'</h2>'+action+'</div>';
 const jump=(t,v)=>'<button class="textlink" data-nav="'+v+'">'+t+icon('next')+'</button>';
 const openRow=(id,label='查看详情')=>'<button class="textlink" data-ref="'+id+'">'+label+icon('arrow')+'</button>';
+const practiceButton=id=>session?'<button class="action" data-practice="'+id+'">开始练习</button>':'';
+const strategyButton=id=>session?'<button class="action" data-strategy="'+id+'">记录反馈</button>':'';
 const tagButtons=r=>'<div class="flex wrap">'+(r.tags||[]).map(t=>'<button class="pill" data-tag="'+esc(t)+'"># '+esc(t)+'</button>').join('')+'</div>';
 const num=k=>'0'+k;
 function top(list){
@@ -370,7 +379,7 @@ function library(list){
     const extra=learn?(e?'<b>新知识 · '+esc(e.concept)+'</b>'+esc(e.explanation):esc(l.question)):
       proof?'<b>最新验证证据</b>'+esc(proof):'<b>验证办法</b>'+esc(a.check);
     const visual=learn?(l.diagram?graphic(r):metrics(r).replace('<h2>前后对比</h2>','')):'';
-    return '<section class="panel note"><div class="between"><small>'+time(r)+'　/　'+esc(r.scope)+'</small>'+state(r.state[k],k)+'</div><div>'+body+'</div>'+visual+'<div class="mini">'+extra+'</div>'+tagButtons(r)+openRow(r.id,learn?'查看知识与实践':'查看策略与证据')+'</section>';
+    return '<section class="panel note" data-card="'+r.id+'"><div class="between"><small>'+time(r)+'　/　'+esc(r.scope)+'</small>'+state(r.state[k],k)+'</div><div>'+body+'</div>'+visual+'<div class="mini">'+extra+'</div>'+tagButtons(r)+'<div class="entryActions">'+openRow(r.id,learn?'查看知识与实践':'查看策略与证据')+(learn?practiceButton(r.id):'')+'</div></section>';
  }).join('')+'</div>'+more(picks.length);
 }
 function graphic(r){
@@ -400,11 +409,11 @@ function detail(r){
  if(l)h+='<div class="flex kicker">'+icon('light')+'学到了什么 · '+esc(l.topic)+'</div><p class="bodyText" style="margin-top:7px">'+esc(l.insight)+'</p>';
  h+=graphic(r)+metrics(r);
  if(e)h+='<div class="advice"><h3 class="flex">'+icon('sparkle')+'新知识 · '+esc(e.concept)+'</h3><p style="margin:5px 0">'+esc(e.explanation)+'</p><p>'+esc(e.example)+'</p></div>';
-  if(l)h+='<details id="item-practice"><summary>试一试　·　'+esc(r.state.practice)+'</summary>'+fact('思考题',l.question)+fact('动手实践',l.practice)+'<button class="textlink" data-command="practice">在对话中练习'+icon('arrow')+'</button></details>';
+  if(l)h+='<details id="item-practice"><summary>试一试　·　'+esc(r.state.practice)+'</summary>'+fact('思考题',l.question)+fact('动手实践',l.practice)+'<div class="entryActions"><button class="textlink" data-command="practice">在对话中练习'+icon('arrow')+'</button>'+practiceButton(r.id)+'</div></details>';
  h+='</section>';
  if(r.agent||r.change)h+='<div class="detailsGrid">'+['change','agent'].filter(k=>r[k]).map(k=>{
     const a=r[k];
-     return '<section id="item-'+k+'" class="panel"><div class="between"><h2 class="flex">'+mark(k)+names[k]+'</h2>'+state(r.state[k],k)+'</div>'+fact('观察',a.observation)+fact('建议',a.action)+fact('如何验证',a.check)+'<button class="textlink" data-command="'+k+'">跟进此项'+icon('arrow')+'</button></section>';
+     return '<section id="item-'+k+'" class="panel"><div class="between"><h2 class="flex">'+mark(k)+names[k]+'</h2>'+state(r.state[k],k)+'</div>'+fact('观察',a.observation)+fact('建议',a.action)+fact('如何验证',a.check)+'<div class="entryActions"><button class="textlink" data-command="'+k+'">跟进此项'+icon('arrow')+'</button>'+(k==='agent'?strategyButton(r.id):'')+'</div></section>';
  }).join('')+'</div>';
  h+='<section class="panel"><h2>记录依据</h2><ul>'+r.results.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><small>'+esc(r.start)+' — '+esc(r.at)+'　·　'+r.id+'</small></section>';
  const evidence=(a,target,label)=>'<button class="line" data-ref="'+target.id+'">'+mark(a.kind)+'<span class="grow"><small>'+label+' '+time(target)+'　·　'+names[a.kind]+'</small><h3>'+esc(a.evidence)+'</h3></span>'+state(a.status,a.kind)+icon('next')+'</button>';
@@ -465,6 +474,29 @@ async function copy(btn){
    const note=$('feedback');note.textContent='浏览器未允许直接复制，请复制选中的文字。';note.append(box);box.select();
  }
 }
+async function localRequest(endpoint,body,etag){
+ if(!session)throw Error('请从本地服务打开此功能。');
+ const headers={'X-CoGrowth-Session':session};
+ const options={headers,cache:'no-store',mode:'same-origin',redirect:'error'};
+ if(endpoint==='records'&&AbortSignal.timeout)options.signal=AbortSignal.timeout(10000);
+ if(etag)headers['If-None-Match']=etag;
+ if(body!==undefined){
+   headers['Content-Type']='application/json';
+   options.method='POST';
+   options.body=JSON.stringify(body);
+ }
+ let response,data;
+ try{
+   response=await fetch('/api/'+endpoint,options);
+   if(response.status===304)return {data:null};
+   data=await response.json();
+ }catch{throw Error('无法连接本地服务，请检查服务状态。')}
+ if(!response.ok||data.error)throw Error(data.error||'请求失败，请稍后再试。');
+ return {data,etag:response.headers.get('ETag')};
+}
+async function api(endpoint,body){
+ return (await localRequest(endpoint,body)).data;
+}
 function installCoach(){
  $('start').insertAdjacentHTML('beforebegin','<button id="coachOpen" class="textlink">'+icon('sparkle')+'问 Codex</button>');
  $('dialog').insertAdjacentHTML('afterend',`
@@ -514,22 +546,6 @@ function installCoach(){
    goals.readOnly=busy;
    question.readOnly=busy;
  }
- async function api(endpoint,body){
-   const headers={'X-CoGrowth-Session':session};
-   const options={headers,cache:'no-store',mode:'same-origin',redirect:'error'};
-   if(body){
-     headers['Content-Type']='application/json';
-     options.method='POST';
-     options.body=JSON.stringify(body);
-   }
-   let response,data;
-   try{
-     response=await fetch('/api/'+endpoint,options);
-     data=await response.json();
-   }catch{throw Error('无法连接本地服务，请检查服务状态。')}
-   if(!response.ok||data.error)throw Error(data.error||'请求失败，请稍后再试。');
-   return data;
- }
  function showEditor(edit){
    $('editGoals').setAttribute('aria-expanded',String(edit));
    $('editGoals').textContent=edit?'返回提问':'学习目标';
@@ -576,8 +592,17 @@ function installCoach(){
    question.value='';
    notice('coachStatus','Codex 正在回答…');
    try{
-     const {answer}=await api('ask',{question:text});
+     const {answer,draft}=await api('ask',{question:text});
      const reply=message(answer,'answer');
+     const prepare=document.createElement('button');
+     prepare.className='textlink';
+     prepare.dataset.prepareDraft='';
+     prepare.textContent='整理为学习卡';
+     prepare.onclick=()=>{
+       panel.close();
+       openDraft(draft||{topic:[...text].slice(0,100).join(''),insight:[...answer].slice(0,400).join(''),question:'',practice:'',tags:[]});
+     };
+     reply.after(prepare);
      $('coachBody').scrollTop=reply.offsetTop-18;
      notice('coachStatus','可继续追问 · Ctrl + Enter 发送');
    }catch(error){
@@ -590,7 +615,7 @@ function installCoach(){
      if(panel.open)question.focus();
    }
  }
- async function open(prompt){
+ async function open(prompt,sendNow=false){
    panel.showModal();
    showEditor(false);
    if(!loaded&&!busy)await loadProfile();
@@ -602,7 +627,7 @@ function installCoach(){
    }
    question.value=prompt;
    controls();
-   if(available)await send();
+   if(sendNow&&available)await send();
  }
  $('coachOpen').onclick=()=>open();
  $('coachClose').onclick=()=>panel.close();
@@ -633,14 +658,19 @@ function installCoach(){
    if(!ask)return;
    const prompt=ask.closest('.prompt').querySelector('p').textContent;
    $('dialog').close();
-   open(prompt);
+   open(prompt,true);
  });
+ return open;
 }
-if(session)installCoach();
+const coachLauncher=session&&installCoach();
+function openCoach(text=''){
+ if(coachLauncher)return coachLauncher(text);
+}
 function paint(){
  const list=visible();top(list);
  $('mainContent').innerHTML=active?detail(active):!rows.length?onboarding():!list.length?noMore('没有匹配的记录。'):tab==='home'?home(list):library(list);
  drawOrbit();
+ if(session && typeof paintStudio==='function')paintStudio();
 }
 function move(v){
  active=null;tab=v;kind='all';count=12;
@@ -677,11 +707,66 @@ function applyFilters(){
 function reset(){
  move('home');filter=term=$('query').value='';jumpToTop();
 }
+function updateSummary(){
+ $('storage').innerHTML=icon('disk')+'本地日志　'+size(bytes)+' / '+size(limit)+(bytes>=limit*.8?' · 接近上限':'');
+ $('mobileTag').innerHTML='<option value="">全部标签</option>'+tags.map(([t])=>'<option>'+esc(t)+'</option>').join('');
+}
+function applyRecords(data){
+ const next=indexes(data.rows);
+ const topBefore=window.scrollY,menuLeft=$('nav').scrollLeft;
+ const openDetails=[...$('mainContent').querySelectorAll('details[id][open]')].map(el=>el.id);
+ const focused=$('mainContent').querySelector('.focusItem')?.id;
+ // Keep the first visible card in place when new entries are inserted above it.
+ const cardSelector='.line[data-ref],[data-card]';
+ const first=!active&&topBefore>0&&[...$('mainContent').querySelectorAll(cardSelector)].find(el=>{
+   const pos=el.getBoundingClientRect();
+   return pos.bottom>0&&pos.top<window.innerHeight;
+ });
+ const offset=first&&first.getBoundingClientRect().top;
+ ({rows,bytes,limit}=data);
+ ({refMap,strategyEvidence,searchText,recent,tags}=next);
+ if(active)active=refMap.get(active.id)||null;
+ updateSummary();
+ paint();
+ $('nav').scrollLeft=menuLeft;
+ for(const id of openDetails)if($(id))$(id).open=true;
+ if(focused)$(focused)?.classList.add('focusItem');
+ const same=first&&[...$('mainContent').querySelectorAll(cardSelector)].find(el=>
+   el.dataset.ref===first.dataset.ref&&el.dataset.card===first.dataset.card&&el.dataset.focus===first.dataset.focus);
+ window.scrollTo(0,same?window.scrollY+same.getBoundingClientRect().top-offset:topBefore);
+}
+let recordsETag=null,recordsJob=null;
+async function refreshRecords(){
+ if(!session)return;
+ // A save during a poll must wait for a fresh read, never reuse the pre-save request.
+ const previous=recordsJob;
+ const job=(async()=>{
+   if(previous)await previous.catch(()=>{});
+   const {data,etag}=await localRequest('records',undefined,recordsETag);
+   if(!data)return;
+   if(data.demo!==false||!Array.isArray(data.rows))throw Error('本地记录格式异常。');
+   if(data.bytes!==bytes||data.limit!==limit||JSON.stringify(data.rows)!==JSON.stringify(rows))applyRecords(data);
+   recordsETag=etag;
+ })();
+ recordsJob=job;
+ try{await job}
+ finally{if(recordsJob===job)recordsJob=null}
+}
+function checkRecords(){
+ if(document.visibilityState!=='visible'||recordsJob)return;
+ refreshRecords().then(()=>{$('mode').textContent='本地数据'})
+  .catch(()=>{$('mode').textContent='同步暂不可用'});
+}
+let syncTimer;
+if(session){
+ syncTimer=setInterval(checkRecords,15000);
+ document.addEventListener('visibilitychange',checkRecords);
+ window.addEventListener('focus',checkRecords);
+}
 $('find').insertAdjacentHTML('afterbegin',icon('search'));
 $('start').insertAdjacentHTML('afterbegin',icon('plus'));
 $('mode').textContent=demo?'示例数据':'本地数据';
-$('storage').innerHTML=icon('disk')+'本地日志　'+size(bytes)+' / '+size(limit)+(bytes>=limit*.8?' · 接近上限':'');
-$('mobileTag').innerHTML='<option value="">全部标签</option>'+tags.map(([t])=>'<option>'+esc(t)+'</option>').join('');
+updateSummary();
 $('mobileTag').onchange=e=>{filter=e.target.value;applyFilters()};
 $('query').oninput=e=>{term=e.target.value.trim().toLowerCase();applyFilters()};
 document.addEventListener('click',e=>{
@@ -717,6 +802,7 @@ function tip(e){
 document.addEventListener('pointerover',tip);
 document.addEventListener('focusin',tip);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active&&!document.querySelector('dialog[open]'))returnToList()});
+/*STUDIO*/
 paint();
 })();
 </script>

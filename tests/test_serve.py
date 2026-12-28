@@ -7,8 +7,10 @@ import tempfile
 import threading
 import unittest
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 from scripts import review, serve
 
@@ -26,8 +28,11 @@ class LocalInterfaceTests(unittest.TestCase):
         self.addCleanup(worker.join)
         self.addCleanup(self.server.shutdown)
         self.key = self.open_page()
+        self.card = dict(topic="去重", insight="同名文件可能面向不同读者。", question="标题相同怎么判断？",
+                         practice="用另一对资料验证。", tags=["溯源"], steps=["对照版本", "核查对象"])
+        self.strategy = dict(observation="遗漏了适用对象。", action="先列出适用条件。", check="用新样本复测。")
 
-    def request(self, path, body=None, headers=None):
+    def request(self, path, body=None, headers=None, *, with_etag=False):
         with closing(http.client.HTTPConnection(self.server.host, timeout=5)) as conn:
             h = {"X-CoGrowth-Session": getattr(self, "key", ""), "Origin": self.server.origin,
                  "Content-Type": "application/json"}
@@ -37,9 +42,17 @@ class LocalInterfaceTests(unittest.TestCase):
             response = conn.getresponse()
             data = response.read()
             self.assertEqual(response.getheader("Cache-Control"), "no-store")
-            if response.getheader("Content-Type").startswith("application/json"):
+            if data and response.getheader("Content-Type").startswith("application/json"):
                 data = json.loads(data)
+            if with_etag:
+                return response.status, data, response.getheader("ETag")
             return response.status, data
+
+    def save(self, kind, draft):
+        body = {"request_id": str(uuid4()), "kind": kind, "draft": draft}
+        status, response = self.request("/api/records", body)
+        self.assertEqual(status, 200, response)
+        return response["ref"]
 
     def open_page(self):
         status, html = self.request("/")
@@ -78,6 +91,101 @@ class LocalInterfaceTests(unittest.TestCase):
         self.assertEqual(contexts, [[], ["甲"], ["甲", "乙"], ["乙", "丙"], []])
         self.assertFalse((self.home / "reviews.jsonl").exists())
 
+    def test_structured_answer_requires_explicit_save_and_refreshes_records(self):
+        status, empty, original = self.request("/api/records", with_etag=True)
+        self.assertEqual((status, empty["rows"]), (200, []))
+        self.assertTrue(original)
+        raw = json.dumps(dict(self.card, answer="先核对读者。"))
+        with patch.object(serve, "codex_answer", return_value=raw):
+            status, reply = self.request("/api/ask", {"question": "两份同名资料怎么办？"})
+        self.assertEqual((status, reply), (200, {"answer": "先核对读者。", "draft": self.card}))
+        self.assertFalse((self.home / "reviews.jsonl").exists())
+        self.assertEqual(self.request("/api/records", headers={"If-None-Match": original}), (304, b""))
+
+        payload = dict(request_id=str(uuid4()), kind="learn", draft=reply["draft"])
+        status, saved = self.request("/api/records", payload)
+        self.assertEqual(status, 200, saved)
+        self.assertEqual(self.request("/api/records", payload), (status, saved))
+        changed = dict(payload, draft=dict(self.card, topic="另一个主题"))
+        self.assertEqual(self.request("/api/records", changed)[0], 400)
+        status, data, updated = self.request("/api/records", headers={"If-None-Match": original}, with_etag=True)
+        self.assertEqual(status, 200)
+        self.assertTrue(updated)
+        self.assertNotEqual(updated, original)
+        self.assertEqual(self.request("/api/records", headers={"If-None-Match": updated}, with_etag=True),
+                         (304, b"", updated))
+        self.assertEqual(len(data["rows"]), 1)
+        record = data["rows"][0]
+        self.assertEqual(record["id"], saved["ref"])
+        self.assertEqual(record["learning"]["diagram"]["steps"], self.card["steps"])
+        self.assertNotIn("先核对读者。", json.dumps(data, ensure_ascii=False))
+        self.assertNotIn("两份同名资料怎么办？", json.dumps(data, ensure_ascii=False))
+        code, offline = self.request("/api/export")
+        self.assertEqual(code, 200)
+        self.assertIn(saved["ref"].encode(), offline)
+        self.assertIn(self.card["insight"].encode(), offline)
+        self.assertNotIn(b'<meta name="cogrowth-session"', offline)
+        self.assertNotIn(self.key.encode(), offline)
+        self.assertNotIn(payload["request_id"].encode(), offline)
+        self.assertEqual(self.request("/api/export", headers={"X-CoGrowth-Session": ""})[0], 403)
+        self.assertEqual(self.request("/api/export", {})[0], 405)
+
+    def test_incomplete_card_keeps_only_the_answer(self):
+        for draft in (dict(self.card, steps=["仅一步"]), dict(self.card, practice=" ")):
+            with patch.object(serve, "codex_answer", return_value=json.dumps(dict(draft, answer="建议"))):
+                reply = self.request("/api/ask", {"question": "如何判断？"})
+                self.assertEqual(reply, (200, {"answer": "建议"}))
+        self.assertFalse((self.home / "reviews.jsonl").exists())
+
+    def test_practice_proposal_and_strategy_feedback_keep_review_window(self):
+        baseline = review.read_baseline(self.home / "baseline.txt")
+        original = self.save("learn", self.card)
+        proposal = self.save("practice", dict(ref=original, status="再练习", evidence="只看了发布日期。",
+                                              proposal=self.strategy))
+        initial = self.request("/api/records")[1]["rows"]
+        self.assertEqual(initial[0]["state"]["practice"], "再练习")
+        self.assertEqual(initial[1]["state"]["agent"], "待判断")
+        self.assertEqual(initial[1]["followups"][0]["ref"], original)
+        self.assertEqual(initial[1]["agent"], self.strategy)
+        trial = self.save("agent", dict(ref=proposal, status="已采纳", evidence="同意下轮试用。"))
+        tested = self.save("agent", dict(ref=proposal, status="有效", evidence="用新样本发现范围不一致。"))
+        data = self.request("/api/records")[1]["rows"]
+        self.assertEqual([row["id"] for row in data], [original, proposal, trial, tested])
+        self.assertEqual(data[0]["state"], {"practice": "再练习"})
+        self.assertEqual(data[1]["state"], {"agent": "有效"})
+        for row in data[2:]:
+            self.assertEqual(row["followups"][0]["ref"], proposal)
+        index = review.read_log(self.home / "reviews.jsonl")
+        self.assertEqual(review.window(index, datetime.now().astimezone(), baseline)[0], baseline)
+        self.assertEqual(review.read_baseline(self.home / "baseline.txt"), baseline)
+
+    def test_standalone_strategy_must_reference_the_correct_item(self):
+        ref = self.save("strategy", dict(self.strategy, tags=["教学"]))
+        self.assertEqual(self.request("/api/records")[1]["rows"][0]["state"], {"agent": "待判断"})
+        body = dict(request_id=str(uuid4()), kind="practice", draft=dict(ref=ref, status="已验证", evidence="试验"))
+        self.assertEqual(self.request("/api/records", body)[0], 400)
+        self.assertEqual(len(self.request("/api/records")[1]["rows"]), 1)
+
+    def test_records_reject_unapproved_fields_and_sensitive_fragments(self):
+        body = dict(request_id=str(uuid4()), kind="learn", draft=self.card)
+        invalid = [dict(body, kind="review"), dict(body, kind="change"), dict(body, kind="unknown"),
+                   dict(body, request_id="invalid"), dict(body, draft=dict(self.card, type="review")),
+                   dict(body, draft=dict(self.card, steps=["一步"])), dict(body, at="2026-03-01T10:00:00Z"),
+                   dict(body, kind="agent", draft=dict(ref="unknown", status="已验证", evidence="无")),
+                   dict(body, kind="practice", draft=dict(ref="unknown", status="已验证", evidence="无"))]
+        for case in invalid:
+            with self.subTest(case=case):
+                self.assertEqual(self.request("/api/records", case)[0], 400)
+        for marker in ("password=EXAMPLE_ONLY", "密钥:EXAMPLE_ONLY", "D:\\EXAMPLE_ONLY\\note.md",
+                       "<script>EXAMPLE_ONLY</script>"):
+            case = dict(body, draft=dict(self.card, insight=marker))
+            code, response = self.request("/api/records", case)
+            self.assertEqual(code, 400)
+            self.assertNotIn("EXAMPLE_ONLY", response["error"])
+        for header in ({"Content-Type": "text/plain"}, {"X-CoGrowth-Session": ""}):
+            self.assertEqual(self.request("/api/records", body, headers=header)[0], 403)
+        self.assertFalse((self.home / "reviews.jsonl").exists())
+
     def test_errors_do_not_clear_history_or_leak_cli_diagnostics(self):
         with patch.object(serve, "codex_answer", side_effect=subprocess.TimeoutExpired("private", 120)):
             code, payload = self.request("/api/ask", {"question": "为什么"})
@@ -88,17 +196,41 @@ class LocalInterfaceTests(unittest.TestCase):
         self.assertEqual(self.request("/api/ask", {"question": "?" * 3001})[0], 400)
         self.assertEqual(self.request("/api/ask", {"question": ""})[0], 400)
 
+    def test_unavailable_tool_list_stops_before_model_call(self):
+        response = subprocess.CompletedProcess(["codex"], 0, stdout=b"UNEXPECTED_DIAGNOSTIC")
+        with patch.object(serve.shutil, "which", return_value="codex"), \
+             patch.object(serve.subprocess, "run", return_value=response) as run:
+            status, data = self.request("/api/ask", {"question": "测试问题"})
+        self.assertEqual(status, 503)
+        run.assert_called_once()
+        self.assertNotIn("UNEXPECTED_DIAGNOSTIC", data["error"])
+        self.assertFalse((self.home / "reviews.jsonl").exists())
+
     def test_cli_uses_stdin_and_cleans_temporary_output(self):
         def fake_cli(args, **opts):
+            self.assertNotIn("--ignore-user-config", args)
+            self.assertNotIn("login", args)
+            for feature in ("plugins", "apps", "hooks"):
+                self.assertEqual(args[args.index(feature) - 1], "--disable")
+            if "mcp" in args:
+                self.assertEqual(args[-3:], ["mcp", "list", "--json"])
+                self.assertEqual(opts["stdout"], subprocess.PIPE)
+                return subprocess.CompletedProcess(args, 0, stdout=b'[{"name":"sample","enabled":true}]')
             if "exec" in args:
                 self.assertIn("read-only", args)
                 self.assertIn("--ephemeral", args)
+                self.assertIn("--output-schema", args)
+                self.assertIn("mcp_servers.sample.enabled=false", args)
                 self.assertNotIn("独立回答", " ".join(args))
                 self.assertIn("独立回答", opts["input"].decode())
+                schema = json.loads((Path(opts["cwd"]) / "schema.json").read_text(encoding="utf-8"))
+                self.assertEqual(set(schema["required"]), {"answer", *self.card.keys()})
                 self.output = Path(opts["cwd"]) / "reply.txt"
-                self.output.write_text("示例", encoding="utf-8")
+                self.output.write_text(json.dumps(dict(self.card, answer="示例")), encoding="utf-8")
             return subprocess.CompletedProcess(args, 0)
         with patch.object(serve.shutil, "which", return_value="codex"), \
              patch.object(serve.subprocess, "run", side_effect=fake_cli):
-            self.assertEqual(self.request("/api/ask", {"question": "独立回答"}), (200, {"answer": "示例"}))
+            self.assertEqual(self.request("/api/ask", {"question": "独立回答"}),
+                             (200, {"answer": "示例", "draft": self.card}))
         self.assertFalse(self.output.exists())
+        self.assertFalse((self.home / "reviews.jsonl").exists())

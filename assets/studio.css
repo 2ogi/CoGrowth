@@ -1,0 +1,65 @@
+/* The local learning desk shares the offline dashboard's type and colors. */
+#studioBar,.studioActions,.studioFoot,.studioButtons,.studioHead,.stQuick{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+#studioBar{justify-content:space-between;margin:0 0 18px;font-size:13px}
+#studioBar button,#studioBar .textlink{gap:6px;white-space:nowrap}
+#studioBar .studioActions{margin-left:auto}
+.studioFoot{justify-content:flex-end;margin-top:18px;border-top:1px solid var(--line);padding-top:16px}
+.studioFoot button{font-size:12px;color:#686e82}
+.studioFoot button:hover{color:var(--primary)}
+.stQuick{gap:9px;margin:17px 0}
+.stQuick button{padding:7px 12px;border-radius:8px;color:#4248b2;background:#f0f1ff;font-size:13px}
+.stQuick button:hover{background:#e5e6f9}
+.stHero .heroText{width:60%}
+.stHero .studioButtons{margin-top:22px}
+.stHero .studioButtons .action{margin:0}
+.stHero .studioButtons .textlink{color:#d2d7ff}
+.stLessons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.stLesson{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 32%;align-items:center;gap:10px;overflow:hidden;padding:26px 26px 26px 30px;border-radius:15px;background:#fff;border:1px solid #e3e5ef;transition:border-color .22s,box-shadow .22s,transform .22s}
+.stLesson small,.stLesson b,.stLesson span{display:block}
+.stLesson small{font-size:12px;color:#6168a7;letter-spacing:.6px}
+.stLesson b{font-size:clamp(17px,1.35vw,22px);font-weight:620;letter-spacing:-.4px;margin:11px 0 17px;line-height:1.55}
+.stLesson .textlink{display:flex}
+.stLesson .figure{width:100%;height:auto;transition:transform .28s}
+.stLesson:hover{transform:translateY(-2px);border-color:#b9bdec;color:var(--ink);box-shadow:0 8px 26px #1e28520a}
+.stLesson:hover .figure{transform:scale(1.05)}
+.stCallout{display:flex;justify-content:space-between;align-items:center;gap:18px;margin:18px 0;padding:16px 21px;background:#edeeff;border-radius:12px}
+.stCallout b{display:block;color:#22254c;font-size:15px;margin-top:2px}
+.stCallout small{color:#565e92}
+.stCallout button{flex-shrink:0}
+#studioDialog,#powerLab{width:min(590px,94vw);padding:26px 30px;overscroll-behavior:contain}
+body:has(#studioDialog[open]) #coachDialog [data-prepare-draft]{display:none}
+.stContent .studioButtons{position:sticky;bottom:-1px;background:white;padding-bottom:5px}
+.stContent .stError:not(:empty){position:sticky;bottom:60px;background:#fff6f5;padding:8px 10px}
+#studioDialog[open],#powerLab[open]{box-shadow:0 20px 96px #14193926}
+#studioDialog .stContent{display:flex;flex-direction:column;gap:14px}
+#studioDialog .studioHead{justify-content:space-between;margin-bottom:8px}
+.stContent label.stField{display:block;font-weight:600;font-size:13px;color:#373950}
+.stField input,.stField textarea,.stField select{display:block;width:100%;border:1px solid #dfe1ea;border-radius:8px;background:#fff;color:var(--ink);font:400 14px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif;padding:9px 11px;margin:5px 0 0;resize:vertical}
+.stField input:focus,.stField textarea:focus,.stField select:focus{outline:2px solid #b5baff;outline-offset:0}
+.stField textarea{min-height:64px}
+.stField option{color:var(--ink)}
+.stContent .advice{margin:0;line-height:1.7}
+.stContent .advice b{display:block;margin-bottom:4px}
+.stContent details{margin:0}
+.stContent details[open]>*{margin-top:9px}
+.stContent .stHelp{font-size:13px;color:var(--muted)}
+.stContent .stError{margin:0;color:#a52c30;font-size:13px}
+.stContent .stError:empty{display:none}
+.stContent .stAck{display:flex;align-items:flex-start;font-size:13px;gap:8px;cursor:pointer}
+.stAck input{accent-color:var(--primary);margin:4px 0 0}
+.stContent .studioButtons{justify-content:flex-end;border-top:1px solid var(--line);padding-top:17px}
+#studioToast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:20px;max-width:92vw;width:max-content;background:#20243b;color:white;padding:13px 20px;border-radius:12px;box-shadow:0 7px 38px #191f4233;font-size:14px}
+#studioToast:empty{display:none}
+#studioToast button{color:#c6ccff;white-space:nowrap}
+#powerLab h2{font-size:21px;margin:12px 0 7px}
+.pwChart{border-radius:14px;background:#191d39;margin:17px 0;text-align:center;padding:11px 4px 6px}
+.pwChart svg{display:block;width:min(100%,405px);margin:auto}
+.pwChoices:not([hidden]){display:flex;gap:12px}
+.pwChoices button{flex:1;background:#eff0ff;color:#373fae;border-radius:9px;text-align:center;font-weight:600;padding:11px 3px}
+.pwChoices button:hover{background:#dfe1ff}
+.pwExplore input{width:100%;margin:12px 0 0;accent-color:var(--indigo);cursor:pointer}
+.pwExplore .advice{margin-top:10px;padding:12px 16px}
+.pwExplore #pwFormula{font-weight:600;margin:12px 0}
+.pwExplore .between:last-child{border-top:1px solid var(--line);margin-top:17px;padding-top:16px;font-size:14px}
+@media(max-width:850px){.stLessons{grid-template-columns:1fr}.stLesson .figure{max-width:150px;justify-self:end}}
+@media(max-width:740px){.stHero .heroText{width:100%}.stHero .studioButtons{margin-top:16px}.stLesson{padding:18px 16px;grid-template-columns:minmax(0,1fr) 29%}.stLesson b{margin:6px 0 10px}.stCallout{align-items:flex-start;flex-direction:column;gap:9px}.stLessons{gap:12px}#studioBar,#studioBar .studioActions{gap:12px;justify-content:flex-start;margin-left:0}#studioDialog,#powerLab{padding:18px}.studioFoot{justify-content:space-between}.stContent .studioButtons{gap:12px}#powerLab h2{font-size:18px}.pwChart{margin:12px 0}}

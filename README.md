@@ -8,7 +8,7 @@ CoGrowth 探索有人参与的 **RSI（Recursive Self-Improvement，递归自我
 
 例如，修完一个缺陷后，测试全部通过，却没证明旧代码真的会失败。第一轮让 Agent 在旧代码上复现，再验证修复。下一轮追问它为什么选中了一个区分不了新旧行为的测试，换一批缺陷检验新的选例规则。
 
-**当前阶段**　可手动提出策略、跟进证据、复用或停用策略。改进的是 Agent 的工作方法。递归改进能否在真实任务中持续奏效，仍需多轮验证。查看[反馈回路与验收方法](docs/requirements.md#rsi)。
+**试用版**　可以在同一个页面做互动实验、追问 Codex、确认保存学习卡、记录独立练习，试用或撤回教学策略。递归改进的实际效果仍需多轮验证。查看[反馈回路与验收方法](docs/requirements.md#rsi)。
 
 [V0.2 与 V0.3 规划及风险应对](docs/improvements.md)涵盖持续更新的本地工作台和自适应技术导师。
 
@@ -19,23 +19,20 @@ CoGrowth 探索有人参与的 **RSI（Recursive Self-Improvement，递归自我
 ```sh
 git clone https://github.com/2ogi/CoGrowth.git growth-review
 cd growth-review
-python -X utf8 scripts/review.py demo
+python -X utf8 scripts/serve.py --open
 ```
 
-打开输出的 `demo.html`。15 条虚构记录展示了主题筛选、练习、知识图解、指标对比和策略跟进。演示不会进入个人档案。
+先试首页的**功率三角形**或 **Top-K 检索实验**。预测结果后拖动参数，看图解释变化。无需模型或账号。点击“存为学习卡”只会打开草稿，确认后才记入私人档案。关闭时点击页脚“停止工作台”。
+
+想先看看积累一段时间的效果，可运行 `python -X utf8 scripts/review.py demo` 并打开输出的 `demo.html`。15 条虚构记录演示主题筛选、图解、指标对比和策略跟进，不进入学习日志。
 
 ## 使用自己的学习目标与 Codex
 
-```sh
-python -X utf8 scripts/review.py init
-python -X utf8 scripts/serve.py
-```
+点击 **问 Codex → 学习目标**，填写你想解决的实际问题。服务启动时会补齐空档案。也可以直接编辑私人目录中的 `goals.md`。
 
-在浏览器打开终端打印的本机地址。点击 **问 Codex → 学习目标**，填写你想解决的实际问题。也可以直接编辑初始化时输出的 `goals.md`。
+网页问答沿用你的 [Codex CLI](https://developers.openai.com/codex/cli/) 模型和服务商配置，支持自定义 API 与标准登录。发送问题时，当前问题、已保存的学习目标和本页最近两轮问答会交给 CLI，可能产生费用。密钥留在你的 CLI 配置中。问答不会自动记档。
 
-本机问答需要用自己的 [Codex CLI](https://developers.openai.com/codex/cli/) 登录。运行 `codex login status` 检查状态，未登录时运行 `codex login`。仅提问时才调用 CLI，会消耗所用账号的额度。仓库不包含账号配置。没有 CLI 也可以管理目标和浏览看板。
-
-**不启用服务时**，直接打开初始化生成的 `dashboard.html` 即可离线浏览。导出个人目标时只带走 Markdown 文件，无需转移 Codex 登录信息。
+**离线浏览**　点击页脚“导出离线看板”，或运行 `python -X utf8 scripts/review.py render`。离线文件是生成时的快照。换机时可以只迁移目标 Markdown，不转移登录信息。
 
 [私人目标与迁移](docs/profiles.md) · [本机问答与排错](docs/codex.md)
 
@@ -47,6 +44,7 @@ python -X utf8 scripts/serve.py
 | --- | --- |
 | 跑一轮 RSI，用这次修复检验回归测试的选例方法 | 查找已有策略，围绕一个漏检案例试验，给出证据和下一轮验证方法 |
 | 用上次的经验，帮我检查这份方案 | 优先找已验证的策略，核对适用条件 |
+| 这次边做边教 | 仅用当前信息给一个提示，不开启额外查询。说“先交付”停止教学 |
 | 学点新知识 | 结合目标讲一个新概念，配图解和可选练习 |
 | 改进 Agent | 提出一项策略，设计能检验效果的对照 |
 | 收工复盘 | 汇总起点或上次完整复盘以来的工作对话，提炼知识和改进建议 |
@@ -54,7 +52,7 @@ python -X utf8 scripts/serve.py
 
 第一次使用时，在看板的 **开始行动 → 跑一轮 RSI** 中复制指令，发到正在处理任务的 Codex 会话。Agent 从当前任务提出一个候选策略，你决定是否试用。没有可比结果时先保留为待验证，之后在同类任务中说“跑一轮 RSI，继续验证上次的选例方法”。
 
-工作复盘由用户手动发起，跨项目读取取决于宿主提供的历史访问能力。本机网页对话只用于教学，RSI 实验与记录由加载了 Skill 的 Agent 执行。
+工作复盘由用户手动发起，跨项目读取取决于宿主提供的历史访问能力。网页能跟进练习和策略，跨项目复盘和任务对照试验仍在加载了 Skill 的工作会话中进行。
 
 ## 存储与隐私
 
