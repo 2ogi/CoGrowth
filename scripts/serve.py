@@ -67,14 +67,14 @@ def web_entry(kind, draft):
         entry = dict(type="agent", title=draft["action"], scope="策略试验",
                      results=["已提出候选策略，尚未验证。"], tags=review.unique_tags(draft.get("tags", [])),
                      agent={k: draft[k] for k in ("action", "observation", "check")})
-    elif kind in ("practice", "agent"):
+    elif kind in ("practice", "agent", "change"):
         review.text_fields(draft, ("ref", "status", "evidence"), ("proposal",) if kind == "practice" else ())
         proposal = draft.get("proposal")
         status = draft["status"]
         review.require(status in review.STATES[kind][1:], "不支持的跟进状态")
-        label = "练习反馈" if kind == "practice" else "策略反馈"
+        label = {"practice": "练习反馈", "agent": "策略反馈", "change": "项目改进反馈"}[kind]
         feedback = dict(ref=draft["ref"], kind=kind, status=status, evidence=draft["evidence"])
-        entry = dict(type="learn" if kind == "practice" else "agent", scope=label,
+        entry = dict(type="learn" if kind == "practice" else kind, scope=label,
                      title=f"{label} · {status}", results=[f"用户记录了{label}。"], followups=[feedback])
         if proposal is not None:
             review.text_fields(proposal, ("action", "observation", "check"))

@@ -24,6 +24,7 @@ VIEW_LIMIT = 5 * 1024 * 1024
 CHANGE_STATES = ("待判断", "观察中", "已采纳", "有效", "无效", "已拒绝")
 STATES = {"practice": ("待练习", "再练习", "已验证"), "change": CHANGE_STATES, "agent": CHANGE_STATES}
 ITEMS = {"practice": "learning", "change": "change", "agent": "agent"}
+WEB_TYPES = ("learn", "agent", "change")
 REQUEST_ID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.I)
 
 
@@ -115,12 +116,14 @@ def web_id(value):
 
 def validate(row, index, *, stored=False):
     optional = ("type", "learning", "change", "agent", "followups", "partial", "tags", "metrics", "result_projects")
+    if isinstance(row, dict) and row.get("type") == "change":
+        optional = ("type", "followups")
     fields(row, ("start", "at", "scope", "title", "results"),
            optional + ("request_id",) if stored else optional)
     if "request_id" in row:
         row["request_id"] = web_id(row["request_id"])
-        require(row.get("type") in ("learn", "agent"), "网页记录须为 learn 或 agent")
-    require(row.get("type", "review") in ("review", "learn", "agent"), "type 须为 review、learn 或 agent")
+        require(row.get("type") in WEB_TYPES, "网页记录须为 learn、agent 或 change")
+    require(row.get("type", "review") in ("review", *WEB_TYPES), "type 须为 review、learn、agent 或 change")
     require(type(row.get("partial", False)) is bool, "partial 必须为布尔值")
     results = row["results"]
     require(isinstance(results, list) and 1 <= len(results) <= 6, "请提供 1 至 6 项有依据的结果")
@@ -163,6 +166,10 @@ def validate(row, index, *, stored=False):
         require(ref in index and ITEMS[kind] in index[ref], "引用的记录或对应事项不存在")
         require((ref, kind) not in seen, "同一次复盘请合并对同一事项的跟进")
         seen.add((ref, kind))
+    if row.get("type") == "change":
+        require(len(results) == 1, "项目改进反馈只保留一条操作说明")
+        require(updates and all(item["kind"] == "change" for item in updates),
+                "项目改进反馈只能跟进已有的项目改进")
     for record_type, item_kind in (("learn", "practice"), ("agent", "agent")):
         if row.get("type") == record_type:
             require(ITEMS[item_kind] in row or any(i["kind"] == item_kind for i in updates),
@@ -408,8 +415,8 @@ def save_web(home: Path, request_id: str, entry: dict) -> str:
     """Persist a single web action. The live page refreshes via snapshot()."""
     home = private_home(home)
     request_id = web_id(request_id)
-    require(isinstance(entry, dict) and entry.get("type") in ("learn", "agent"),
-            "网页记录须为 learn 或 agent")
+    require(isinstance(entry, dict) and entry.get("type") in WEB_TYPES,
+            "网页记录须为 learn、agent 或 change")
     require(not {"start", "at", "request_id"}.intersection(entry), "时间和请求编号由服务端填写")
     with locked(home, wait=1.3):
         log = home / "reviews.jsonl"
@@ -428,7 +435,7 @@ def save_web(home: Path, request_id: str, entry: dict) -> str:
 
 
 def window(index, now, baseline=None):
-    # Learning notes, Agent experiments and partial reviews never move the review cursor.
+    # Only complete reviews move the cursor, never follow-ups or partial reviews.
     end = now.isoformat(timespec="seconds")
     for row in reversed(index.values()):
         if row.get("type", "review") == "review" and not row.get("partial"):

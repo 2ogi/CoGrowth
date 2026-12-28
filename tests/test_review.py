@@ -42,6 +42,33 @@ class ReviewTests(unittest.TestCase):
         draft.write_bytes(app.encode(row))
         self.call("add", str(draft))
 
+    def test_change_only_accepts_project_feedback_on_write_and_reload(self):
+        self.add(dict(self.example[0], agent=self.agent))
+        original = self.log.read_bytes()
+        feedback = self.example[1]["followups"][1]
+        entry = dict(self.example[1], type="change", results=["记录项目改进反馈。"], followups=[feedback])
+        invalid = [
+            dict(followups=[]), dict(followups=[dict(feedback, ref="missing")]),
+            dict(followups=[dict(feedback, kind="agent")]), dict(followups=self.example[1]["followups"]),
+            dict(change=self.agent), dict(agent=self.agent), dict(learning=self.learn),
+            dict(result_projects=["资料整理"]), dict(results=["一次反馈", "另一个成果"]),
+            dict(metrics=[dict(label="漏检", before=1, after=0, unit="条")]),
+        ]
+        for extra in invalid:
+            row = dict(entry, **extra)
+            with self.subTest(extra=extra):
+                with self.assertRaises(ValueError):
+                    self.add(row)
+                self.assertEqual(self.log.read_bytes(), original)
+                self.log.write_bytes(original + app.encode(dict(row, request_id=str(uuid4()))) + b"\n")
+                with self.assertRaisesRegex(ValueError, "第 2 行"):
+                    app.read_log(self.log)
+                self.log.write_bytes(original)
+        self.add(entry)
+        self.assertEqual(json.loads(self.call("status"))["start"], self.example[0]["at"])
+        self.assertEqual(app.snapshot(self.home)["rows"][0]["state"],
+                         {"practice": "待练习", "change": "有效", "agent": "待判断"})
+
     def test_project_assignment_is_per_result_and_preserves_legacy_scope(self):
         self.add(self.example[0])
         projects = ["项目甲", "项目甲", "Demo B", None]

@@ -166,6 +166,29 @@ class LocalInterfaceTests(unittest.TestCase):
         self.assertEqual(self.request("/api/records", body)[0], 400)
         self.assertEqual(len(self.request("/api/records")[1]["rows"]), 1)
 
+    def test_project_change_only_updates_the_existing_project_item(self):
+        log = self.home / "reviews.jsonl"
+        card = serve.learning_card(self.card)
+        row = dict(card, type="review", start="2026-03-02T09:00:00Z", at="2026-03-02T10:00:00Z",
+                   agent=self.strategy, change=dict(observation="缺版本", action="添加版本", check="重建目录"))
+        log.write_bytes(review.encode(row) + b"\n")
+        draft = dict(ref=review.key(row), status="有效", evidence="导出后两个版本均可检索。")
+        body = dict(request_id=str(uuid4()), kind="change", draft=draft)
+        for extra in [dict(proposal=self.strategy), dict(status="已验证"), dict(evidence="  "),
+                      dict(ref="unknown"), dict(evidence="token=EXAMPLE_ONLY")]:
+            with self.subTest(extra=extra):
+                code, payload = self.request("/api/records", dict(body, draft=dict(draft, **extra)))
+                self.assertEqual(code, 400)
+                self.assertNotIn("EXAMPLE_ONLY", payload["error"])
+        code, saved = self.request("/api/records", body)
+        self.assertEqual(code, 200, saved)
+        self.assertEqual(self.request("/api/records", body), (code, saved))
+        original, event = self.request("/api/records")[1]["rows"]
+        self.assertEqual(original["state"], {"practice": "待练习", "change": "有效", "agent": "待判断"})
+        self.assertEqual((event["type"], event["id"], event["state"]), ("change", saved["ref"], {}))
+        self.assertEqual(event["followups"], [dict(draft, kind="change")])
+        self.assertEqual(review.window(review.read_log(log), datetime.now().astimezone())[0], row["at"])
+
     def test_records_reject_unapproved_fields_and_sensitive_fragments(self):
         body = dict(request_id=str(uuid4()), kind="learn", draft=self.card)
         invalid = [dict(body, kind="review"), dict(body, kind="change"), dict(body, kind="unknown"),

@@ -145,15 +145,26 @@ function openStrategy(){
  deskForm('提出一项策略','<p class="stHelp">记录一个可撤销的试验。采纳与验证分别跟进，不会修改 Agent 的全局设置。</p>'+
    strategyFields()+stTagField([]),'保存候选策略',persist('strategy',v=>({...v,tags:splitTags(v.tags)})));
 }
-function openFeedback(ref){
+function openFeedback(ref,kind){
  const item=refMap.get(ref);
- if(!item?.agent)return;
- deskForm('策略反馈','<div class="advice"><b>'+esc(item.agent.action)+'</b>'+esc(item.agent.check)+'</div>'+
-  '<label class="stField">当前状态 · '+esc(item.state.agent)+'<select name="status" required><option value="">选一个新状态</option>'+
+ if(!item?.[kind])return;
+ const original=item[kind],previous=checks.get(ref+'-'+kind)?.history.at(-1);
+ const form=deskForm(kind==='agent'?'策略反馈':'项目改进反馈','<div class="advice"><b>'+esc(original.action)+'</b>'+esc(original.check)+'</div>'+
+  (previous?'<p class="stHelp">上次依据　'+esc(previous.evidence)+'</p>':'')+
+  '<label class="stField">当前状态 · '+esc(item.state[kind])+'<select name="status" required><option value="">选择本次判断</option>'+
   ['已采纳','观察中','有效','无效','已拒绝'].map(s=>'<option>'+s+'</option>').join('')+'</select></label>'+
-  stField('evidence','判断依据','','采纳只表示同意试用。确认效果时请写明独立复测结果和退步项。',3)+
-  '<p class="stHelp">无效、拒绝或退回观察都会停止工作推荐。历史证据仍保留。</p>',
-  '保存反馈',persist('agent',v=>({ref,status:v.status,evidence:v.evidence.trim()}),ref));
+  stField('evidence','判断依据','','在什么条件下试过？结果和原来有什么不同？',3)+
+  '<p class="stHelp">'+(kind==='agent'?'无效、拒绝或退回观察都会停止工作推荐。':'只更新这项建议的验证记录，不计为一次工作复盘。')+'历史依据会保留。</p>',
+  '保存反馈',persist(kind,v=>({ref,status:v.status,evidence:v.evidence.trim()}),ref));
+ const hints={
+   '已采纳':'决定试用什么？准备怎样复测？采纳只代表同意试用。',
+   '观察中':'已观察到什么？还缺哪些可比较的样本或验证条件？',
+   '有效':'用同一批样本对比前后结果。哪些改善了，哪些仍有退步？',
+   '无效':'写下没达到预期的例子、实际结果，以及下一次要检查的条件。',
+   '已拒绝':'为什么不采用这项建议？哪些条件下需要重新考虑？'
+ };
+ const originalHint=form.elements.evidence.placeholder;
+ form.elements.status.onchange=e=>{form.elements.evidence.placeholder=hints[e.target.value]||originalHint};
 }
 function practicePlan(item){
  if(item.state.practice==='已验证')return {label:'迁移挑战',reason:'上次已独立完成，换一个条件试试',prompt:'换一个场景，指出你的判断仍然成立的条件，或举出一个反例。'};
@@ -256,7 +267,8 @@ document.addEventListener('click',async e=>{
  if(!target)return;
  const d=target.dataset;
  if(d.practice)return openPractice(d.practice);
- if(d.strategy)return openFeedback(d.strategy);
+ if(d.strategy)return openFeedback(d.strategy,'agent');
+ if(d.change)return openFeedback(d.change,'change');
  if(!d.desk)return;
  switch(d.desk){
    case 'lab':openLab();break;
