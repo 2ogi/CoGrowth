@@ -255,7 +255,7 @@ const searchText=new Map(rows.map(r=>{
   return [r.id,fields.join('\n').toLowerCase()];
 }));
 const visible=()=>recent.filter(r=>(!filter||r.tags?.includes(filter))&&(!term||searchText.get(r.id).includes(term)));
-const styleOf=k=>k==='practice'?'learn':k;
+const styleOf=k=>k==='practice'?'learn':k==='rsi'?'agent':k;
 const mark=k=>'<span class="mark '+styleOf(k)+'">'+icon(styleOf(k))+'</span>';
 const state=(s,k)=>'<span class="state '+k+'">'+esc(s)+'</span>';
 const title=(t,action='')=>'<div class="sectionTitle between"><h2>'+t+'</h2>'+action+'</div>';
@@ -431,6 +431,7 @@ function onboarding(){
  return hero(null)+lesson()+title('选择一种开始方式')+resultList(prompts.map(([k,t,p])=>'<button class="line" data-command="'+k+'">'+mark(k)+'<span class="grow"><h3>'+t+'</h3><small>'+p+'</small></span>'+icon('next')+'</button>'));
 }
 const prompts=[
+ ['rsi','跑一轮 RSI','跑一轮 RSI。结合当前任务，找出上次验证可能漏掉的一个反例，检验并改进 Agent 选择或验证策略的方法。'],
  ['home','用上次的经验','按当前任务的关键词找出相关知识和已采纳或有效的策略，核对适用条件，告诉我下一步怎么做。'],
  ['learn','学点新知识','结合我的目标教我一个新知识，用例子和图解讲清楚，留下一个可以独立做的小练习。'],
  ['agent','改进 Agent','从当前任务提炼一条可检验的 Agent 改进策略，给出对照方法和应保留的验收条件。'],
@@ -451,7 +452,7 @@ function command(k){
   const notice=session?'复制指令可在已加载 Skill 的会话里执行。直接提问会将问题、已保存的目标与最近两轮问答发给 Codex，只讨论，不读取其他项目或写入成长记录。':'复制指令到已加载此 Skill 的会话。网页仅供离线浏览。';
   dialog.innerHTML='<div class="between"><h2 id="modalTitle">在 Agent 对话中继续</h2><button class="close" aria-label="关闭" id="close">'+icon('close')+'</button></div><p class="small" style="margin:8px 0">'+notice+'</p>'+
   options.map(([v,t,p])=>{
-    const ask=session&&v!=='home'&&v!=='review'?'<button class="textlink" data-ask>直接提问'+icon('arrow')+'</button>':'';
+    const ask=session&&v!=='home'&&v!=='review'&&v!=='rsi'?'<button class="textlink" data-ask>直接提问'+icon('arrow')+'</button>':'';
     return '<div class="prompt"><div class="between"><b>'+esc(t)+'</b><button class="textlink" data-copy>复制指令</button></div><p>'+esc(p)+'</p>'+ask+'</div>';
   }).join('')+'<small id="feedback" aria-live="polite"></small>';
  dialog.showModal();

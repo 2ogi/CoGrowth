@@ -1,4 +1,4 @@
 interface:
   display_name: "CoGrowth · 双向成长"
-  short_description: "学习新知识、检验 Agent 策略，用图解和数据回看双向成长"
+  short_description: "从工作反馈中学习，用 RSI 实验检验并改进 Agent 的工作方法"
   default_prompt: "使用 $growth-review，结合我正在做的事讲一个新知识，并设计一个可验证的 Agent 改进。"
