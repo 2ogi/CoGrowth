@@ -24,11 +24,19 @@ body:has(#coachDialog[open]) #coachOpen{display:none}
 .coachBottom{padding:12px 17px 18px}
 .composer{border:1px solid #dfe1ea;border-radius:15px;background:white;padding:13px;box-shadow:0 4px 15px #1c214309}
 .composer:focus-within{border-color:#9b9ff1;box-shadow:0 0 0 3px #6267dc10}
+#coachMode:not([hidden]){display:flex;align-items:center;gap:6px;justify-content:space-between;font-size:12px;background:#eff0ff;color:#404bb5;border-radius:6px;margin-bottom:9px;padding:4px 8px}
+#coachMode .icon{width:15px;height:15px}
+#coachMode span{flex:1;overflow-wrap:anywhere}
+#coachMode button{flex:none;padding:3px}
+#writeDecision:hover{text-decoration:underline}
+.stField option:disabled{color:#8e90a2}
+#studioDialog{scroll-padding-bottom:83px}
 #coachDialog #question{display:block;margin:0 0 8px;padding:0 2px;border:none;resize:none;outline:none;line-height:1.65;field-sizing:content;min-height:70px;max-height:30dvh}
 #ask{padding:7px 12px;gap:5px;border-radius:9px;background:var(--primary)}
 #ask:hover{background:#343bb0}
 #ask:disabled{background:#e8eaf3;opacity:1;color:#74798f}
 #ask .icon{transform:rotate(-90deg);height:16px;width:16px}
+#reloadProfile,#ask{white-space:nowrap;flex-shrink:0}
 .coachNotice{margin:12px 3px 0;font-size:12px;color:#72788e;line-height:1.6}
 #coachStatus,#goalStatus{font-size:12px;color:var(--muted)}
 #coachStatus.error,#goalStatus.error{color:#aa362e}
@@ -46,6 +54,7 @@ body:has(#coachDialog[open]) #coachOpen{display:none}
 #studioBar{justify-content:space-between;margin:0 0 18px;font-size:13px}
 #studioBar button,#studioBar .textlink{gap:6px;white-space:nowrap}
 #studioBar .studioActions{margin-left:auto}
+.studyTabs #studioBar{margin:0}
 .studioFoot{justify-content:flex-end;margin-top:18px;border-top:1px solid var(--line);padding-top:16px}
 .studioFoot button{font-size:12px;color:#686e82}
 .studioFoot button:hover{color:var(--primary)}
@@ -71,7 +80,7 @@ body:has(#coachDialog[open]) #coachOpen{display:none}
 .stCallout button{flex-shrink:0}
 #studioDialog,#powerLab{width:min(590px,94vw);padding:26px 30px;overscroll-behavior:contain}
 body:has(#studioDialog[open]) #coachDialog [data-prepare-draft]{display:none}
-.stContent .studioButtons{position:sticky;bottom:-1px;background:white;padding-bottom:5px}
+.stContent .studioButtons{position:sticky;bottom:-26px;background:white;padding-bottom:20px;box-shadow:0 -10px 12px -8px #fff}
 .stContent .stError:not(:empty){position:sticky;bottom:60px;background:#fff6f5;padding:8px 10px}
 #studioDialog[open],#powerLab[open]{box-shadow:0 20px 96px #14193926}
 #studioDialog .stContent{display:flex;flex-direction:column;gap:14px}
@@ -86,6 +95,11 @@ body:has(#studioDialog[open]) #coachDialog [data-prepare-draft]{display:none}
 .stContent details{margin:0}
 .stContent details[open]>*{margin-top:9px}
 .stContent .stHelp{font-size:13px;color:var(--muted)}
+.stContent .originNote{border-radius:8px;padding:11px 13px;background:#f6f7fc;color:#484d67;font-size:13px}
+.stContent .originNote .stAck{margin-top:7px}
+.stContent .proposal{border-left:2px solid #c9cffa;padding-left:14px}
+.stContent .proposal label+label{margin-top:10px}
+.stContent .stSupport{padding:9px 12px;border-radius:8px;background:#fff3dc;color:#88531b;font-size:13px}
 .stContent .stError{margin:0;color:#a52c30;font-size:13px}
 .stContent .stError:empty{display:none}
 .stContent .stAck{display:flex;align-items:flex-start;font-size:13px;gap:8px;cursor:pointer}

@@ -63,9 +63,10 @@ function paintStudio(){
        '<button class="line" data-command="review">'+mark('review')+'<span class="grow"><h3>收工复盘</h3><small>复制指令到工作会话，按需整理新的经验。</small></span>'+icon('next')+'</button>']));
    return;
  }
- if(tab==='home'||tab==='learn')main.insertAdjacentHTML('afterbegin',bar);
+ if(tab==='home')main.insertAdjacentHTML('afterbegin',bar);
+ if(tab==='learn'&&learnView==='cards')main.querySelector('.studyTabs').insertAdjacentHTML('beforeend',bar);
  if(tab!=='home'||term||filter)return;
- const focus=recent.find(r=>r.state.practice==='再练习')||recent.find(r=>r.state.practice==='待练习')||recent.find(r=>r.learning);
+ const focus=nextExercise(recent);
  if(focus){
    const info=practicePlan(focus);
    main.querySelector('.hero')?.insertAdjacentHTML('afterend','<div class="stCallout"><div><small>'+esc(info.label)+'　·　'+esc(info.reason)+'</small><b>'+
@@ -113,21 +114,41 @@ function persist(kind,makeDraft,originalRef){
    const draft=makeDraft(values);
    const {ref}=await api('records',{request_id,kind,draft});
    try{
+     if(draft.method==='correction'&&decisionId===originalRef)decisionId='';
+     if(kind==='practice'&&draft.method!=='correction'&&document.querySelector('.challenge')?.dataset.card===originalRef){
+       decisionId=originalRef;
+     }
      await refreshRecords();
-     notifyStudio(kind==='learn'?'学习卡已保存':kind==='strategy'?'策略已加入待验证':'反馈已保存',originalRef||ref);
+     if(draft.decision){
+       move('learn');
+       learnView='decisions';decisionId=ref;
+       term=filter=$('query').value='';
+       jumpToTop();
+       notifyStudio('已保存决策练习。先作判断，再对照答案。',ref);
+     }else{
+       const msg=draft.proposal?'反馈已保存，新策略待判断':kind==='learn'?'学习卡已保存':kind==='strategy'?'策略已加入待验证':'反馈已保存';
+       notifyStudio(msg,draft.proposal?ref:originalRef||ref);
+     }
    }catch{notifyStudio('已保存。暂时无法刷新，请稍后同步记录。')}
  };
 }
 function openDraft(d={}){
- const form=deskForm('整理学习卡','<p class="stHelp">仅保存下列内容，请先删去身份信息、内部数据和凭据。保存后仍需独立验证。</p>'+
+ const decision=d.decision;
+ const source=decision?.ref?'<div class="originNote">'+esc(decision.project)+'　·　'+time(refMap.get(decision.ref))+
+   '<label class="stAck"><input type="checkbox" name="link" checked>关联这次复盘，只保存项目别名和记录编号</label></div>':'';
+ const form=deskForm(decision?'整理决策练习':'整理学习卡','<p class="stHelp">仅保存下列内容，请先删去身份信息、内部数据和凭据。保存后仍需独立验证。</p>'+source+
    stField('topic','主题',d.topic,'给这张卡取一个好记的名字')+
-   stField('insight','关键判断',d.insight,'用自己的话，说说什么条件会改变结论',3)+
-   stField('question','思考题',d.question,'可以用什么反例挑战这个结论？',2)+
+   (decision?stField('choice','当时的选择',decision.choice,'选了什么做法？',2):'')+
+   stField('insight',decision?'为什么这样选':'关键判断',d.insight,'这个做法依赖什么前提？',decision?2:3)+
+   (decision?stField('boundary','什么时候要改',decision.boundary,'什么条件变化会推翻这个选择？',2):'')+
+   stField('question',decision?'反例题':'思考题',d.question,'只改变一个条件，先不揭晓答案',2)+
    stField('practice','换个场景试试',d.practice,'留一道能独立完成的练习',2)+
    stTagField(d.tags)+stField('steps','步骤图 · 选填',(d.steps||[]).join(' → '),'用 → 分隔 2 至 5 步，每步最多 32 字',2,false)+
    '<div class="stDiagram"></div>','确认保存',persist('learn',v=>({
      topic:v.topic.trim(),insight:v.insight.trim(),question:v.question.trim(),practice:v.practice.trim(),
-     tags:splitTags(v.tags),steps:splitSteps(v.steps)
+     tags:splitTags(v.tags),steps:splitSteps(v.steps),
+     ...(decision?{decision:{choice:v.choice.trim(),boundary:v.boundary.trim(),
+       ...(v.link?{project:decision.project,ref:decision.ref}:{})}}:{})
    })));
  function splitSteps(s){return s.split(/→|->|\n/).map(x=>x.trim()).filter(Boolean)}
  function preview(){
@@ -154,8 +175,14 @@ function openFeedback(ref,kind){
   '<label class="stField">当前状态 · '+esc(item.state[kind])+'<select name="status" required><option value="">选择本次判断</option>'+
   ['已采纳','观察中','有效','无效','已拒绝'].map(s=>'<option>'+s+'</option>').join('')+'</select></label>'+
   stField('evidence','判断依据','','在什么条件下试过？结果和原来有什么不同？',3)+
-  '<p class="stHelp">'+(kind==='agent'?'无效、拒绝或退回观察都会停止工作推荐。':'只更新这项建议的验证记录，不计为一次工作复盘。')+'历史依据会保留。</p>',
-  '保存反馈',persist(kind,v=>({ref,status:v.status,evidence:v.evidence.trim()}),ref));
+  '<p class="stHelp">'+(kind==='agent'?'无效、拒绝或退回观察都会停止工作推荐。':'只更新这项建议的验证记录，不计为一次工作复盘。')+'历史依据会保留。</p>'+
+  (kind==='agent'?'<div id="revision" hidden><label class="stAck"><input name="revise" type="checkbox">根据这次复测，提出下一版策略</label>'+
+   '<div class="proposal" id="revisionFields"></div></div>':''),
+  '保存反馈',persist(kind,v=>{
+    const feedback={ref,status:v.status,evidence:v.evidence.trim()};
+    if(v.revise)feedback.proposal={action:v.action.trim(),check:v.check.trim(),observation:v.observation.trim()};
+    return feedback;
+  },ref));
  const hints={
    '已采纳':'决定试用什么？准备怎样复测？采纳只代表同意试用。',
    '观察中':'已观察到什么？还缺哪些可比较的样本或验证条件？',
@@ -164,38 +191,49 @@ function openFeedback(ref,kind){
    '已拒绝':'为什么不采用这项建议？哪些条件下需要重新考虑？'
  };
  const originalHint=form.elements.evidence.placeholder;
- form.elements.status.onchange=e=>{form.elements.evidence.placeholder=hints[e.target.value]||originalHint};
-}
-function practicePlan(item){
- if(item.state.practice==='已验证')return {label:'迁移挑战',reason:'上次已独立完成，换一个条件试试',prompt:'换一个场景，指出你的判断仍然成立的条件，或举出一个反例。'};
- if(item.state.practice==='再练习')return {label:'再试一次',reason:'上次还需要帮助，先找出你最不确定的条件',prompt:item.learning.question};
- return {label:'先独立试试',reason:'还没有练习证据，可随时查看提示',prompt:item.learning.practice};
+ form.elements.status.onchange=e=>{
+   const status=e.target.value;
+   form.elements.evidence.placeholder=hints[status]||originalHint;
+   if(kind==='agent'){
+     const hidden=!['观察中','无效','有效'].includes(status);
+     $('revision').hidden=hidden;
+     for(const field of $('revision').querySelectorAll('input,textarea'))field.disabled=hidden;
+   }
+ };
+ if(kind==='agent')form.elements.revise.onchange=e=>{
+   const fields=$('revisionFields');
+   fields.innerHTML=e.target.checked?'<p class="stHelp">保留旧结论和主题标签。新策略从“待判断”开始，用未参与本次修订的样本复测。</p>'+
+     strategyFields({observation:form.elements.evidence.value.trim()}):'';
+ };
 }
 function openPractice(ref){
  const item=refMap.get(ref);
  if(!item?.learning)return;
  const lesson=item.learning,plan=practicePlan(item);
- const opts=[['','选择这次的实际情况'],['again','还不确定，换个例子再练'],['hint','借助提示完成'],['independent','独立完成并核对过'],['transfer','独立应用到新场景并核对过']];
+ const opts=[['','选择这次的实际情况'],['again','还不确定，换个例子再练'],['hint','借助提示完成'],['independent','独立完成并核对过'],['transfer','独立应用到新场景并核对过'],['correction','题目前提或导师判断有误，记录更正']];
+ const decision=lesson.decision;
+ const context=decision?'<p>当时的选择　'+esc(decision.choice)+'</p>':'';
+ const task=decision||item.state.practice!=='待练习'?plan.prompt:lesson.question+'\n'+lesson.practice;
  const form=deskForm(plan.label,'<p class="stHelp">'+esc(plan.reason)+'</p><div class="advice"><b>'+esc(lesson.topic)+'</b>'+
-   (item.state.practice==='待练习'?'<p>'+esc(lesson.question)+'</p>':'')+esc(plan.prompt)+'</div>'+
-   '<details id="stHint"><summary>给我一点提示</summary><p>'+esc(lesson.diagram?.steps?.[0]||lesson.question)+'</p>'+
+   context+esc(task).replaceAll('\n','<br>')+'</div>'+
+   '<details id="stHint"><summary>给我一点提示</summary><p>'+esc(lesson.diagram?.steps?.[0]||'先列出题目里明确给出的条件。')+'</p>'+
    '<p class="small">想想什么条件改变时，原来的判断就会失效。</p></details>'+
    stField('evidence','我的判断与验证依据','','写下自己的理由、验证方式或具体卡点，只保存这段摘要。',3)+
-   '<div class="between wrap"><details id="stKey"><summary>对照学习卡</summary><p>'+esc(lesson.insight)+'</p></details>'+
+   '<div class="between wrap"><details id="stKey"><summary>对照学习卡</summary><p>'+esc(lesson.insight)+'</p>'+
+   (decision?'<p>'+esc(decision.boundary)+'</p>':'')+'</details>'+
    '<button class="textlink" type="button" id="stConsult">请导师点评 '+icon('arrow')+'</button></div>'+
    '<label class="stField">自我核对<select name="result" required>'+opts.map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('')+'</select></label>'+
    '<div id="stNext" class="stHelp" role="status">跳过可直接关闭，不会影响学习状态。</div>'+
    '<label class="stAck"><input name="suggest" type="checkbox">同时提出一项教学策略，待我决定是否采纳</label>'+
-   '<div id="stPropose" hidden></div>',
+   '<div id="stPropose" class="proposal" hidden></div>',
    '保存练习反馈',persist('practice',v=>{
      const independent=['independent','transfer'].includes(v.result);
-     const draft={ref,status:independent?'已验证':'再练习',evidence:'自评 · '+opts.find(x=>x[0]===v.result)[1]+'。'+v.evidence.trim()};
+     const draft={ref,method:v.result,status:independent?'已验证':v.result==='correction'?'已澄清':'再练习',evidence:v.evidence.trim()};
      if(!v.evidence.trim())throw Error('请简要写下判断依据。');
      if(v.suggest)draft.proposal={action:v.action,observation:v.observation,check:v.check};
      return draft;
    },ref));
  const outcome=form.elements.result;
- form.elements.evidence.maxLength=350;
  $('stConsult').onclick=()=>{
    const attempt=form.elements.evidence.value.trim();
    if(!attempt){form.elements.evidence.focus();return}
@@ -205,7 +243,7 @@ function openPractice(ref){
      return;
    }
    openCoach('请评价这次尝试。先指出判断成立的条件，区分题目信息不足和我的误解，再给一个提示，不替我认定掌握。\n'+
-     [lesson.question,plan.prompt].filter((v,i,a)=>a.indexOf(v)===i).join('\n')+'\n我的尝试 · '+attempt);
+     (decision?'当时的选择 · '+decision.choice+'\n':'')+task+'\n我的尝试 · '+attempt);
    help.addEventListener('close',()=>{if(desk.open)form.elements.evidence.focus()},{once:true});
  };
  outcome.onchange=()=>{
@@ -213,20 +251,21 @@ function openPractice(ref){
      hint:'下次先回忆关键条件，再决定是否需要提示。此次保留为再练习。',
      again:'可以检查是题目缺少条件、提示方式不合适，还是需要补充前置知识。暂不判定为知识盲区。',
      independent:'下次少给提示，换一个应用场景。验证仅代表你的自评。',
-     transfer:'下次尝试给出一个反例。请在上方补充新场景与检验依据。'
+     transfer:'下次尝试给出一个反例。请在上方补充新场景与检验依据。',
+     correction:'请写下要更正的前提和依据。这一项会停止推荐，也不算作掌握。'
    })[outcome.value]||'跳过不会影响状态。';
  };
  let aided=false;
  const usedHelp=()=>{
-   if(aided||!($('stHint').open||$('stKey').open))return;
-   if(!form.elements.evidence.value.trim()||$('stHint').open){
-     aided=true;
-     for(const x of outcome.options)if(['independent','transfer'].includes(x.value))x.disabled=true;
-     if(outcome.selectedOptions[0]?.disabled)outcome.value='';
-     $('stNext').textContent='已展开提示。这一轮先练习，下次不看提示再验证。';
-   }
+   if(aided)return;
+   aided=true;
+   for(const x of outcome.options)if(['independent','transfer'].includes(x.value))x.disabled=true;
+   if(outcome.selectedOptions[0]?.disabled)outcome.value='';
+   $('stNext').textContent='已看过提示或理由。这一轮先练习，下次不看提示再验证。';
  };
- $('stHint').ontoggle=usedHelp;$('stKey').ontoggle=usedHelp;
+ if(previewedDecisions.delete(ref))usedHelp();
+ $('stHint').ontoggle=e=>{if(e.target.open)usedHelp()};
+ $('stKey').ontoggle=e=>{if(e.target.open&&!form.elements.evidence.value.trim())usedHelp()};
  form.elements.suggest.onchange=()=>{
    const area=$('stPropose');
    area.hidden=!form.elements.suggest.checked;
@@ -269,11 +308,21 @@ document.addEventListener('click',async e=>{
  if(d.practice)return openPractice(d.practice);
  if(d.strategy)return openFeedback(d.strategy,'agent');
  if(d.change)return openFeedback(d.change,'change');
+ if(d.projectTrain){
+   const group=shownProjects[d.projectTrain],source=group.items[0].r;
+   const evidence=group.items.filter(item=>item.r===source).slice(0,3).map(item=>item.text);
+   const prompt='请从下面的工作结果里选一个技术判断，改变一个关键条件，出一道能检验我是否理解的反例题。请先让我回答，别直接给答案。\n'+
+     '项目 · '+group.label+'　'+time(source)+'\n'+evidence.join('\n');
+   openCoach(prompt,{project:group.label,ref:source.id});
+   return;
+ }
  if(!d.desk)return;
  switch(d.desk){
    case 'lab':openLab();break;
    case 'power':openPower();break;
    case 'new':openDraft();break;
+   case 'decision':openDraft({decision:{}});break;
+   case 'saveCase':openDraft(decisionCase);break;
    case 'strategy':openStrategy();break;
    case 'coach':openCoach();break;
    case 'stop':stopStudio();break;
@@ -288,9 +337,11 @@ document.addEventListener('click',async e=>{
      const l=active.learning;
      const prompt=d.desk==='checkCard'?'请找出我可能忽略的一个前提，先问我一个能区分两种情况的反例题，不要直接给答案。':'请根据下面这张学习卡，给我一道不同场景的练习。先让我回答，按需给提示。';
      const level=practicePlan(active);
-     const strategy=recent.find(r=>r.tags?.includes('教学策略')&&['已采纳','有效'].includes(r.state.agent)&&
-       r.followups?.some(f=>f.kind==='practice'&&f.ref===active.id));
-     openCoach(prompt+'\n主题 · '+l.topic+'\n卡片 · '+l.insight+'\n练习安排 · '+level.reason+(strategy?'\n我已选择的教法 · '+strategy.agent.action:''));
+     const accepted=recent.filter(r=>teaching.get(r.id)===active.id&&['已采纳','有效'].includes(r.state.agent));
+     const lastDecision=r=>checks.get(r.id+'-agent').history.at(-1).r.id;
+     const strategy=accepted.sort((a,b)=>lastDecision(b).localeCompare(lastDecision(a)))[0];
+     const core=active.state.practice==='已澄清'?'更正 · '+practiceHistory(active).at(-1).evidence:'卡片 · '+l.insight;
+     openCoach(prompt+'\n主题 · '+l.topic+'\n'+core+'\n练习安排 · '+level.reason+(strategy?'\n我已选择的教法 · '+strategy.agent.action:''));
      break;
    }
  }

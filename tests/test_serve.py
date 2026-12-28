@@ -130,6 +130,84 @@ class LocalInterfaceTests(unittest.TestCase):
         self.assertEqual(self.request("/api/export", headers={"X-CoGrowth-Session": ""})[0], 403)
         self.assertEqual(self.request("/api/export", {})[0], 405)
 
+    def test_first_sync_reuses_loaded_page_and_observes_later_writes(self):
+        first = self.save("learn", self.card)
+        status, page = self.request("/")
+        self.assertEqual(status, 200)
+        self.assertIn(first.encode(), page)
+        etag = re.search(rb"""<meta name="records-etag" content='([^']+)'>""", page)[1].decode()
+        with patch.object(review, "snapshot", side_effect=AssertionError("无需重读日志")):
+            self.assertEqual(self.request("/api/records", headers={"If-None-Match": etag}), (304, b""))
+        self.save("practice", dict(ref=first, status="再练习", evidence="需核对版本"))
+        code, records = self.request("/api/records", headers={"If-None-Match": etag})
+        self.assertEqual((code, records["rows"][0]["state"]["practice"]), (200, "再练习"))
+        self.assertNotIn(b'<meta name="records-etag"', self.request("/api/export")[1])
+
+    def test_decision_question_is_opt_in_and_cannot_invent_a_project_link(self):
+        raw = dict(self.card, answer="试一下另一份手册。", choice="按型号和版本选资料", boundary="跨型号对照要保留多份")
+        with patch.object(serve, "codex_answer", return_value=json.dumps(raw)) as ask:
+            self.assertEqual(self.request("/api/ask", dict(question="测试", mode="other"))[0], 400)
+            ask.assert_not_called()
+            status, reply = self.request("/api/ask", dict(question="如何去重？", mode="decision"))
+            self.assertEqual(status, 200)
+            self.assertTrue(ask.call_args.kwargs["decision"])
+            ask.assert_called_once()
+        self.assertFalse((self.home / "reviews.jsonl").exists())
+        self.assertEqual(set(serve.answer_schema(decision=True)["required"]), set(raw))
+        self.assertNotIn("choice", serve.answer_schema()["required"])
+        card = reply["draft"]
+        self.assertEqual(card["decision"], {"choice": raw["choice"], "boundary": raw["boundary"]})
+        bad = dict(raw, decision={"project": "未选择的项目", "ref": "20260304T000000Z"})
+        self.assertNotIn("draft", serve.parse_response(json.dumps(bad), decision=True))
+        self.assertNotIn("draft", serve.parse_response(json.dumps(dict(raw, boundary="")), decision=True))
+        self.assertNotIn("draft", serve.parse_response(json.dumps(raw)))
+        ref = self.save("learn", card)
+        self.save("practice", dict(ref=ref, status="再练习", method="hint", evidence="看提示后才想起版本号。"))
+        self.save("practice", dict(ref=ref, status="已验证", method="transfer", evidence="独立对照另一类设备的手册。"))
+        rows = self.request("/api/records")[1]["rows"]
+        self.assertEqual(rows[0]["learning"]["decision"], card["decision"])
+        self.assertEqual(rows[0]["state"]["practice"], "已验证")
+        self.assertEqual([r["followups"][0]["method"] for r in rows[1:]], ["hint", "transfer"])
+
+    def test_project_exercise_starts_its_own_context_only_after_a_response(self):
+        contexts = []
+
+        def respond(question, goals, history, *, decision=False):
+            contexts.append((decision, [item["question"] for item in history]))
+            if question == "请求超时":
+                raise subprocess.TimeoutExpired("test", 120)
+            return "只供本页使用"
+
+        with patch.object(serve, "codex_answer", respond):
+            self.request("/api/ask", dict(question="普通问题"))
+            self.assertEqual(self.request("/api/ask", dict(question="请求超时", mode="decision"))[0], 504)
+            self.request("/api/ask", dict(question="继续追问"))
+            self.request("/api/ask", dict(question="项目甲", mode="decision"))
+            self.request("/api/ask", dict(question="我的判断"))
+            self.request("/api/ask", dict(question="项目乙", mode="decision"))
+            self.request("/api/ask", dict(question="换一道题"))
+        self.assertEqual(contexts, [(False, []), (True, []), (False, ["普通问题"]), (True, []),
+                                   (False, ["项目甲"]), (True, []), (False, ["项目乙"])])
+        self.assertFalse((self.home / "reviews.jsonl").exists())
+
+    def test_strategy_revision_stays_separate_from_the_previous_verdict(self):
+        original = self.save("strategy", dict(self.strategy, tags=["评估方法"]))
+        revision = dict(self.strategy, action="先找一道总量不变的反例。")
+        feedback = dict(ref=original, status="无效", evidence="总量没变，逐题查发现有两题退步。", proposal=revision)
+        payload = dict(request_id=str(uuid4()), kind="agent", draft=feedback)
+        self.assertEqual(self.request("/api/records", dict(payload, draft=dict(feedback, status="已采纳")))[0], 400)
+        self.assertEqual(self.request("/api/records", dict(payload, draft=dict(feedback, proposal={})))[0], 400)
+        result = self.request("/api/records", payload)
+        self.assertEqual(result[0], 200)
+        self.assertEqual(self.request("/api/records", payload), result)
+        previous, candidate = self.request("/api/records")[1]["rows"]
+        self.assertEqual(previous["state"], {"agent": "无效"})
+        self.assertEqual(candidate["agent"], dict(revision, revises=original))
+        self.assertEqual(candidate["tags"], ["评估方法"])
+        self.assertEqual(candidate["state"], {"agent": "待判断"})
+        self.assertEqual(candidate["followups"][0]["ref"], original)
+        self.assertEqual(candidate["followups"][0]["evidence"], feedback["evidence"])
+
     def test_incomplete_card_keeps_only_the_answer(self):
         for draft in (dict(self.card, steps=["仅一步"]), dict(self.card, practice=" ")):
             with patch.object(serve, "codex_answer", return_value=json.dumps(dict(draft, answer="建议"))):

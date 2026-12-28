@@ -42,6 +42,72 @@ class ReviewTests(unittest.TestCase):
         draft.write_bytes(app.encode(row))
         self.call("add", str(draft))
 
+    def test_decision_is_traced_to_one_project_and_never_credits_another(self):
+        decision = dict(choice="先按生效范围过滤", boundary="跨版对照时分别保留两份", project="文档检索")
+        original = dict(self.example[0], scope="文档检索与整理表格", results=["保留旧版", "补齐表头"], result_projects=["文档检索", "整理表格"],
+                        learning=dict(self.learn, decision=decision))
+        self.add(original)
+        hit = json.loads(self.call("recall", "文档检索", "--for", "learn"))
+        self.assertEqual(hit["detail"]["decision"], decision)
+        self.assertEqual(hit["result_projects"], ["文档检索"])
+        self.assertEqual(self.call("recall", "整理表格", "--for", "learn"), "")
+        self.assertEqual(json.loads(self.call("recall", "跨版对照"))["ref"], self.first)
+        new = dict(self.example[2], type="learn", title="文档检索与整理表格",
+                   learning=dict(self.learn, decision=dict(decision, ref=self.first)))
+        self.add(new)
+        self.assertEqual(self.call("recall", "整理表格", "--for", "learn"), "")
+        self.assertEqual(json.loads(self.call("status"))["start"], original["at"])
+        self.assertEqual(app.snapshot(self.home)["rows"][1]["learning"]["decision"]["ref"], self.first)
+
+    def test_invalid_decision_links_and_unproven_mastery_are_not_saved(self):
+        self.add(dict(self.example[0], result_projects=["检索"]))
+        before = self.log.read_bytes()
+        template = dict(choice="保留版本", boundary="按版本检索")
+        for bad in [None, {}, dict(template, boundary=" "), dict(template, ref=self.first),
+                    dict(template, project="检索"), dict(template, ref=self.first, project="导出"),
+                    dict(template, ref="20260601T000000Z", project="检索"),
+                    dict(template, ref=[], project="检索"), dict(template, project="D:\\example")]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.add(dict(self.example[2], type="learn", learning=dict(self.learn, decision=bad)))
+        practice, change = self.example[1]["followups"]
+        for bad in (dict(practice, method="hint"), dict(practice, method="again"), dict(practice, method=[]),
+                    dict(practice, method="mistyped"), dict(change, method="independent")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.add(dict(self.example[1], followups=[bad]))
+        self.assertEqual(self.log.read_bytes(), before)
+
+    def test_corrected_premise_stops_work_recall_but_retains_learning_evidence(self):
+        self.add(self.example[0])
+        correction = dict(ref=self.first, kind="practice", method="correction", status="已澄清",
+                          evidence="这两份文件都有效，原题遗漏了生效范围。")
+        self.add(dict(self.example[1], type="learn", followups=[correction]))
+        self.assertEqual(self.call("pending", "清单去重"), "")
+        self.assertEqual(self.call("recall", "清单去重", "--for", "work"), "")
+        hit = json.loads(self.call("recall", "清单去重", "--for", "learn"))
+        self.assertEqual((hit["method"], hit["evidence"]), ("correction", correction["evidence"]))
+        self.assertEqual(app.snapshot(self.home)["rows"][0]["state"], {"practice": "已澄清", "change": "待判断"})
+
+    def test_revision_requires_a_matching_assessment_and_separate_adoption(self):
+        self.add(dict(self.example[0], agent=self.agent, tags=["版本检查"]))
+        feedback = dict(ref=self.first, kind="agent", status="无效", evidence="新样本中生效范围仍有遗漏")
+        updated = dict(self.agent, revises=self.first, action="先比较生效范围，再看时间")
+        revision = dict(self.example[1], type="agent", agent=updated, tags=["版本检查"], followups=[feedback])
+        for bad in (dict(revision, followups=[]), dict(revision, type="review"),
+                    dict(revision, agent=dict(updated, revises="20260101T100000Z")),
+                    dict(revision, agent=dict(updated, revises=None)),
+                    dict(revision, followups=[dict(feedback, kind="change")]),
+                    dict(revision, followups=[dict(feedback, status="已采纳")])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.add(bad)
+        self.add(revision)
+        hits = self.call("recall", "版本检查", "--for", "work").splitlines()
+        self.assertNotIn("agent", [json.loads(hit)["kind"] for hit in hits])
+        candidate = json.loads(self.call("pending", "生效范围"))
+        self.assertEqual((candidate["status"], candidate["detail"]["revises"]), ("待判断", self.first))
+        self.add(dict(self.example[2], type="agent", followups=[
+            dict(feedback, ref=app.key(revision), status="已采纳", evidence="决定下一批资料试用")]))
+        self.assertEqual(json.loads(self.call("recall", "生效范围", "--for", "work"))["ref"], app.key(revision))
+
     def test_change_only_accepts_project_feedback_on_write_and_reload(self):
         self.add(dict(self.example[0], agent=self.agent))
         original = self.log.read_bytes()
@@ -170,6 +236,25 @@ class ReviewTests(unittest.TestCase):
             with patch.object(app, cap, n), self.assertRaises(ValueError):
                 app.save_web(self.home, request, entry)
             self.assertEqual(self.log.read_bytes(), before)
+
+    def test_web_budget_includes_escaped_text_and_uses_the_same_limit_as_export(self):
+        self.add(dict(self.example[0], title="温度 < 80 · /*decisions.js*/ <!--DATA--> </script>"))
+        row = dict(self.example[1], type="learn", request_id=str(uuid4()))
+        before = self.log.read_bytes()
+        size = len(before) + len(app.encode(row)) + 1
+        index = {**app.read_log(self.log), app.key(row): row}
+        exported = app.page(index, size, False)
+        self.assertIn(br"\u003c/script>", exported)
+        self.assertIn(b"/*decisions.js*/", exported)
+        self.assertNotIn(row["request_id"].encode(), exported)
+        entry = {k: v for k, v in row.items() if k not in ("request_id", "start", "at")}
+        with patch.object(app, "web_time", return_value=datetime.fromisoformat(row["at"])):
+            with patch.object(app, "VIEW_LIMIT", len(exported) - 1), self.assertRaises(ValueError):
+                app.save_web(self.home, row["request_id"], entry)
+            self.assertEqual(self.log.read_bytes(), before)
+            with patch.object(app, "VIEW_LIMIT", len(exported)):
+                app.save_web(self.home, row["request_id"], entry)
+        self.assertEqual(self.log.stat().st_size, size)
 
     def test_web_same_second_collision_waits_only_for_next_second(self):
         now = datetime.now(timezone.utc).replace(microsecond=0)

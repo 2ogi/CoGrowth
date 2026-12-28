@@ -1,0 +1,66 @@
+.studyTabs{margin-bottom:20px;gap:14px}
+.studyTabs .segment button{font-size:14px;padding:6px 15px}
+.studyTabs .studioActions{font-size:13px}
+.choiceExample{border-radius:16px;background:linear-gradient(112deg,#151830,#20294e);color:#fff;display:grid;grid-template-columns:1.55fr 1fr;gap:4%;padding:clamp(23px,3.8cqw,42px);align-items:center}
+.choiceIntro .kicker{color:#bdc4ff}
+.choiceIntro h2{font-size:clamp(21px,2.7cqw,32px);line-height:1.45;margin:12px 0}
+.choiceIntro p{font-size:15px;line-height:1.9;color:#dee2f4}
+.choiceIntro small{display:block;color:#aab4da;font-size:12px;margin-top:12px}
+.casePlot svg{width:100%;height:auto;display:block;margin:auto;max-width:375px}
+.caseExplore{margin:2px auto 0;max-width:350px;border-top:1px solid #495575;padding:14px 0 0;font-size:13px;color:#dee2f4}
+.caseExplore output{color:#89efdc;font-variant-numeric:tabular-nums;font-weight:600}
+.caseExplore input{width:100%;margin:7px 0;cursor:pointer;accent-color:#89efdc;display:block}
+#caseNote{font-size:12px;color:#c1c9e6;line-height:1.55}
+.answerRow{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+.answerRow button{background:#ffffff0b;font-size:14px;border:1px solid #7780a9;border-radius:9px;padding:9px 16px;text-align:center;flex:1}
+.answerRow button:hover,.answerRow button[aria-pressed=true]{background:white;color:#232653}
+.caseExplanation:not(:empty){margin-top:16px}
+.caseExplanation p{color:#555f79;margin:7px 0 16px}
+.exerciseCounts{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:17px 0 12px}
+.exerciseCounts>div{gap:7px 22px}
+.exerciseCounts span{font-size:13px;color:#575e76;display:flex;align-items:center;gap:6px}
+.exerciseCounts b{font-size:16px;color:#1a2039}
+.exerciseBars{height:5px;margin:0 0 18px;display:flex;gap:3px}
+.exerciseBars i{background:var(--group-color);border-radius:3px}
+.exerciseCounts span:before{content:'';background:var(--group-color);width:8px;height:8px;border-radius:50%}
+.todo{--group-color:#bac0d7}.tested{--group-color:#625ce1}.applied{--group-color:#219581}
+.legacy{--group-color:#91adff}.clarified{--group-color:#888b9c}
+.sampleToggle{margin:18px 0}
+.sampleToggle summary{color:#555f79;font-size:13px;font-weight:500}
+.sampleToggle[open] summary{margin-bottom:14px}
+.strategyLinks{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.strategyLinks button{display:grid;grid-template-columns:1fr auto;align-items:center;text-align:left;gap:4px 8px;padding:12px 14px;border:1px solid #e8e7f7;border-radius:10px;background:#fafaff;line-height:1.55}
+.strategyLinks button:hover{border-color:#b1acf1;background:#f4f3ff}
+.strategyLinks small{color:#6761b6;font-size:12px}
+.strategyLinks span{grid-row:2;font-size:13px}
+.strategyLinks .icon{grid-column:2;grid-row:1/3;color:#817ac7}
+.strategyLinks+.entryActions{margin-top:16px}
+.decisionChoice,.caseExplanation p{font-size:14px;line-height:1.8}
+.decisionChoice{color:#505976}
+.decisionChoice b{font-size:13px;margin-right:12px;color:#20274c}
+.decisionDetail{border-left:3px solid #9fa4ef;margin:20px 0;padding-left:17px}
+.decisionDetail .textlink{margin:12px 0}
+.challenge{padding:clamp(20px,3.5cqw,36px)}
+.challenge h2{font-size:clamp(22px,2.4cqw,27px);margin:14px 0 9px}
+.challengeQuestion{display:flex;align-items:flex-start;gap:13px;padding:19px;border-radius:11px;background:#f1f3fe;color:#262d61;font-size:16px;line-height:1.8;margin:18px 0 20px}
+.challengeQuestion .icon{color:var(--primary);margin-top:3px}
+.challenge .entryActions{justify-content:flex-start;gap:20px}
+.challenge .entryActions .action{padding:10px 17px}
+.challenge details{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
+.challenge summary{font-weight:500;color:#626889}
+.challenge details .textlink{margin-top:14px}
+.projectActions{gap:8px 14px}
+.projectActions .textlink{font-size:13px}
+@container(max-width:740px){
+ .studyTabs .segment button{padding:5px 10px;font-size:13px}
+ .choiceExample{display:flex;flex-direction:column;align-items:stretch;gap:14px;padding:19px}
+ .casePlot svg{max-width:280px}.choiceIntro p{font-size:14px}
+ .answerRow{gap:6px;margin-top:14px}
+ .answerRow button{padding:9px 6px;font-size:13px;white-space:nowrap}
+ .exerciseCounts>div{gap:9px}.exerciseCounts span{font-size:12px;gap:4px}
+ .exerciseCounts b{font-size:14px}
+ .challengeQuestion{font-size:15px;padding:14px;gap:9px}
+ .challengeQuestion span{display:none}
+ .challenge h2{font-size:20px}
+ .projectActions{gap:12px}
+}

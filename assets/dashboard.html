@@ -192,6 +192,7 @@ button:disabled,button:disabled:hover{opacity:.55;cursor:default;transform:none}
 .entryActions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .entryActions .action{padding:7px 13px}
 .entryActions .textlink{margin:0}
+/*decisions.css*/
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <div class="shell">
@@ -284,11 +285,11 @@ const tabs={home:'成长总览',learn:'个人学习',agent:'Agent 进化',review
 const names={practice:'个人练习',agent:'Agent 策略',change:'项目改进'};
 const projectLabel=name=>name??'未归类';
 function indexes(rows){
- const checks=new Map(),evidenceText=new Map();
+ const checks=new Map(),evidenceText=new Map(),projectExercises=new Map(),teaching=new Map();
  for(const r of rows)for(const f of r.followups||[]){
    const key=f.ref+'-'+f.kind;
    if(!checks.has(key))checks.set(key,{key,ref:f.ref,k:f.kind,history:[]});
-   checks.get(key).history.push({r,status:f.status,evidence:f.evidence});
+   checks.get(key).history.push({r,status:f.status,evidence:f.evidence,method:f.method});
    if(!evidenceText.has(f.ref))evidenceText.set(f.ref,[]);
    evidenceText.get(f.ref).push(f.evidence);
  }
@@ -297,20 +298,32 @@ function indexes(rows){
  const tags=[...distinct].sort((a,b)=>b[1]-a[1]);
  const searchText=new Map(rows.map(r=>{
    const l=r.learning;
+   const project=l?.decision?.project;
+   if(project)projectExercises.set(project,(projectExercises.get(project)||0)+1);
+   // Only an explicit revision inherits the original exercise, never its verdict.
+   if(r.agent?.revises){
+     const root=teaching.get(r.agent.revises);
+     if(root)teaching.set(r.id,root);
+   }else if(r.agent&&r.tags?.includes('教学策略')){
+     const practice=r.followups?.filter(f=>f.kind==='practice');
+     if(practice?.length===1)teaching.set(r.id,practice[0].ref);
+   }
    const fields=[r.title,r.scope,...(r.result_projects||[]).map(projectLabel),...(r.tags||[]),...r.results,l?.topic,l?.insight,l?.question,l?.practice,
+     ...Object.values(l?.decision||{}),
      ...Object.values(l?.extension||{}),...(l?.diagram?.steps||[]),l?.diagram?.caption,
      ...Object.values(r.agent||{}),...Object.values(r.change||{}),...(r.metrics||[]).map(m=>m.label),
      ...(r.followups||[]).map(f=>f.evidence),...(evidenceText.get(r.id)||[])];
    return [r.id,fields.join('\n').toLowerCase()];
  }));
- return {refMap:new Map(rows.map(r=>[r.id,r])),checks,searchText,recent:[...rows].reverse(),tags};
+ return {refMap:new Map(rows.map(r=>[r.id,r])),checks,projectExercises,teaching,searchText,recent:[...rows].reverse(),tags};
 }
-let {refMap,checks,searchText,recent,tags}=indexes(rows);
+let {refMap,checks,projectExercises,teaching,searchText,recent,tags}=indexes(rows);
 const time=r=>r.at.slice(0,10).replaceAll('-','.');
 const date=r=>time(r).slice(5).replace('.','/');
 const brief=(s,n)=>s.length>n?s.slice(0,n)+'…':s;
-const done=['已验证','有效','无效','已拒绝'];
-const pending=list=>list.flatMap(r=>Object.entries(r.state).filter(([,s])=>!done.includes(s)).map(([k,s])=>({r,k,s})));
+const done=['已验证','已澄清','有效','无效','已拒绝'];
+const pending=list=>list.flatMap(r=>Object.entries(r.state).filter(([k,s])=>!done.includes(s)&&matchesProject(r,k)).map(([k,s])=>({r,k,s})));
+const matchesProject=(r,k)=>!term||k!=='practice'||!r.learning.decision||!otherProject(r,r.learning.decision);
 const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':(n/1048576).toFixed(2)+' MiB';
 let tab='home',active=null,filter='',term='',kind='all',count=12,allTags=false,trendMode='items',mix='raw';
 let agentView='projects',shownProjects=[],reviewView='work';
@@ -333,9 +346,10 @@ function top(list){
  $('tags').innerHTML=tags.length?tags.slice(0,allTags?tags.length:6).map(([t,n])=>'<button class="tagLine between '+(filter===t?'selected':'')+'" data-tag="'+esc(t)+'"><span><span class="hash">#</span>　'+esc(t)+'</span><small>'+n+'</small></button>').join('')+(tags.length>6?'<button class="textlink" style="padding:9px" id="moreTags">'+(allTags?'收起标签':'全部标签 · '+tags.length)+icon('next')+'</button>':''):'';
  $('mobileTag').hidden=!tags.length;$('mobileTag').value=filter;
  const checking=tab==='review'&&reviewView==='checks';
- const matches=checking||tab==='agent'&&agentView==='projects'?'':'<small>匹配 '+list.length+' 条记录</small>';
+ const deciding=tab==='learn'&&learnView==='decisions';
+ const matches=checking||deciding||tab==='agent'&&agentView==='projects'?'':'<small>匹配 '+list.length+' 条记录</small>';
  $('filters').innerHTML=(filter?'<button class="pill selected" data-tag=""># '+esc(filter)+icon('close')+'</button>':'')+((filter||term)?matches+'<button class="textlink" id="clear">清除筛选</button>':'');
- $('query').placeholder=checking?'搜索事项、依据或状态':tab==='agent'&&agentView==='projects'?'搜索项目、结果或标签':'搜索知识、项目或标签';
+ $('query').placeholder=checking?'搜索事项、依据或状态':deciding?'搜索决策、项目或条件':tab==='agent'&&agentView==='projects'?'搜索项目、结果或标签':'搜索知识、项目或标签';
 }
 function hero(r){
  const x=r?.learning;
@@ -348,7 +362,7 @@ const ring=(v,total,color)=>{
 };
 function progress(list){
  const part=(k,goal,color,t,label,nav)=>{
-   const items=list.filter(r=>r.state[k]),ok=items.filter(r=>r.state[k]===goal).length;
+   const items=list.filter(r=>r.state[k]&&r.state[k]!=='已澄清'),ok=items.filter(r=>r.state[k]===goal).length;
    return '<button class="progress" data-nav="'+nav+'"'+(k==='agent'?' data-agent-view="strategies"':'')+'>'+ring(ok,items.length,color)+'<div><h3>'+t+'</h3><p>'+ok+' / '+items.length+' '+label+'</p></div>'+icon('next')+'</button>';
  };
  return '<section class="panel"><div class="between"><h2>验证进度</h2>'+jump('去跟进','pending')+'</div>'+part('practice','已验证','#535bea','个人练习','项已验证','learn')+part('agent','有效','#ac8cdb','Agent 策略','项已证实有效','agent')+'</section>';
@@ -397,14 +411,15 @@ function trend(list){
  return '<section class="panel">'+head+legend+'<div class="chart">'+out+'</svg><div class="tip"></div></div><small>按记录日累计'+(divider?'新增项':'跟进次数')+' · '+esc(points[0][0].replaceAll('-','.'))+' — '+esc(points.at(-1)[0].replaceAll('-','.'))+'</small></section>';
 }
 function task({r,k,s}){
- const item=k==='practice'?r.learning.practice:r[k].action;
-  return '<button class="line" data-ref="'+r.id+'" data-focus="'+k+'">'+mark(k)+'<span class="grow"><h3>'+esc(item)+'</h3><small>'+names[k]+'　·　'+esc(r.scope)+'　·　'+time(r)+'</small></span>'+state(s,k)+icon('next')+'</button>';
+ const item=k==='practice'?(r.learning.decision?practicePlan(r).prompt:r.learning.practice):r[k].action;
+  return '<button class="line" data-ref="'+r.id+'" data-focus="'+k+'">'+mark(k)+'<span class="grow"><h3>'+esc(item)+'</h3><small>'+names[k]+'　·　'+esc(checkScope(r,k))+'　·　'+time(r)+'</small></span>'+state(s,k)+icon('next')+'</button>';
 }
 const resultList=items=>'<div class="list">'+items.join('')+'</div>';
 const noMore=t=>'<section class="empty panel"><p>'+esc(t)+'</p><button id="homeReset" class="textlink">返回成长总览</button></section>';
 const more=n=>n>count?'<button class="more textlink" id="moreRows">再看一些'+icon('next')+'</button>':'';
 function home(list){
- const focus=list.find(r=>r.learning)||list[0],items=pending(list);
+ const focus=list.find(r=>r.learning&&r.state.practice!=='已澄清')||
+   list.find(r=>!r.learning&&!['无效','已拒绝'].includes(r.state.agent)),items=pending(list);
  const actions=['practice','agent','change'].map(k=>items.find(x=>x.k===k)).filter(Boolean);
  return hero(focus)+'<div class="grid">'+trend(list)+progress(list)+'</div>'+
  (actions.length?title('下一步',jump('全部 '+items.length+' 项','pending'))+resultList(actions.map(task)):'')+
@@ -442,8 +457,11 @@ function projectCard(group,index){
    '<button class="workItem" data-ref="'+r.id+'" data-result="'+i+'" title="查看原始复盘"><time>'+time(r)+(r.partial?' · 局部':'')+icon('next')+'</time><span>'+esc(text)+'</span></button>').join('');
  const moreItems=items.length>3?'<button class="textlink" data-expand-project="'+index+'" aria-expanded="'+expanded+'">'+(expanded?'收起':'展开其余 '+(items.length-3)+' 项')+'</button>':'';
  const ask=session&&confirmed?'<button class="textlink" data-project-ask="'+index+'" title="把最近三项结果带入提问，确认后发送">'+icon('sparkle')+'追问 Codex</button>':'';
+ const exercises=confirmed&&projectExercises.get(label);
+ const related=exercises?'<button class="textlink" data-decisions-for="'+index+'">'+exercises+' 道决策练习</button>':'';
+ const train=session&&confirmed?'<button class="textlink" data-project-train="'+index+'">'+icon('learn')+'出一道题</button>':'';
  return '<section class="panel projectCard" data-card="'+esc(key)+'"><div class="flex projectHead"><span class="mark">'+icon('change')+'</span><div class="grow"><h2>'+esc(label)+'</h2><small>'+items.length+' 项结果　·　'+reviews+' 次复盘</small></div>'+flag+'</div><div>'+work+'</div>'+
-   (ask||moreItems?'<div class="flex wrap projectActions">'+moreItems+ask+'</div>':'')+'</section>';
+   (ask||moreItems||related?'<div class="flex wrap projectActions">'+moreItems+related+train+ask+'</div>':'')+'</section>';
 }
 function projects(list){
  const groups=projectGroups(list);
@@ -474,22 +492,23 @@ function agentPage(list){
 function checkSubject(r,k){
  return k==='practice'?[r.learning.topic,r.learning.practice]:[r[k].action,r[k].check];
 }
-function checkScope(r){
+function checkScope(r,k){
+ if(k==='practice'&&r.learning.decision?.project)return r.learning.decision.project;
  const projects=r.result_projects;
  return projects?.[0]&&projects.every(name=>name===projects[0])?projects[0]:r.scope;
 }
-const matchCheck=h=>h.status.includes(term)||h.evidence.toLowerCase().includes(term);
+const matchCheck=h=>h.status.includes(term)||methodLabels[h.method]?.includes(term)||h.evidence.toLowerCase().includes(term);
 function checkCard({key,ref,k,history}){
  const source=refMap.get(ref),[subject,test]=checkSubject(source,k);
- const row=({r,status,evidence})=>{
+ const row=({r,status,evidence,method})=>{
    const tone=['有效','已验证'].includes(status)?'confirmed':['无效','再练习'].includes(status)?'recheck':'';
-   return '<button class="'+(r===history.at(-1).r?'':'earlier')+'" data-ref="'+r.id+'" title="查看本次记录"><time>'+time(r)+'</time>'+state(status,tone)+'<span>'+esc(evidence)+'</span>'+icon('next')+'</button>';
+   return '<button class="'+(r===history.at(-1).r?'':'earlier')+'" data-ref="'+r.id+'" title="查看本次记录"><time>'+time(r)+'</time>'+state(methodLabels[method]||status,tone)+'<span>'+esc(evidence)+'</span>'+icon('next')+'</button>';
  };
  const older=history.slice(0,-2);
  const earlier=older.length?'<details id="checks-'+key+'"'+(term&&older.some(matchCheck)?' open':'')+'><summary>更早的 '+older.length+' 次跟进</summary>'+older.map(row).join('')+'</details>':'';
  const ask=session?'<button class="textlink" data-check-ask="'+key+'" title="预填原事项和最近两次跟进，检查后再发送">'+icon('sparkle')+'追问 Codex</button>':'';
  const button=k==='practice'?practiceButton(ref):feedbackButton(ref,k);
- return '<section class="checkCard" data-card="'+key+'"><div class="between"><div class="kicker flex">'+icon(styleOf(k))+names[k]+'</div><small>'+esc(checkScope(source))+'　·　'+history.length+' 次跟进</small></div>'+
+ return '<section class="checkCard" data-card="'+key+'"><div class="between"><div class="kicker flex">'+icon(styleOf(k))+names[k]+'</div><small>'+esc(checkScope(source,k))+'　·　'+history.length+' 次跟进</small></div>'+
    '<h2>'+esc(subject)+'</h2><p class="small">'+(k==='practice'?'原练习':'验证办法')+'　'+esc(test)+'</p>'+
    '<div class="trail">'+earlier+history.slice(-2).map(row).join('')+'</div>'+
    '<div class="entryActions"><button class="textlink" data-ref="'+ref+'" data-focus="'+k+'">查看原项'+icon('arrow')+'</button>'+ask+button+'</div></section>';
@@ -511,7 +530,12 @@ function checkList(){
    if(filter&&!r.tags?.includes(filter))return false;
    if(!term)return true;
    // Search this item's evidence only. A single review may contain three different decisions.
-   const fields=[names[k],r.title,r.scope,checkScope(r),...(r.tags||[]),...checkSubject(r,k)];
+   const fields=[names[k],r.title,r.scope,checkScope(r,k),...(r.tags||[]),...checkSubject(r,k)];
+   if(k==='practice'&&r.learning.decision){
+     const d=r.learning.decision;
+     if(otherProject(r,d))return false;
+     fields.push(d.choice,d.boundary,r.learning.question);
+   }
    return fields.some(t=>t.toLowerCase().includes(term))||history.some(matchCheck);
  }).sort((a,b)=>b.history.at(-1).r.id.localeCompare(a.history.at(-1).r.id));
  const controls=segment('kind',[['all','全部'],['practice','个人'],['agent','Agent'],['change','项目']],kind);
@@ -524,7 +548,7 @@ function askCheck({ref,k,history}){
  const [subject,test]=checkSubject(refMap.get(ref),k);
  const prompt=k==='practice'?'针对下面的练习，换一个容易混淆的条件出一道变式题。先让我独立判断，等我回答后再点评。':
    '对照下面的记录，区分已经验证的结论和还缺的证据。找一个可能推翻结论的反例，给出下一次可比较的复测办法。';
- const context=history.slice(-2).map(h=>time(h.r)+'　'+h.status+'　'+h.evidence);
+ const context=history.slice(-2).map(h=>time(h.r)+'　'+(methodLabels[h.method]||h.status)+'　'+h.evidence);
  openCoach([prompt,names[k]+'　'+subject,(k==='practice'?'原练习':'验证办法')+'　'+test,...context].join('\n'));
 }
 function reviewPage(list){
@@ -535,6 +559,19 @@ function reviewPage(list){
  const reviews=list.filter(r=>(r.type||'review')==='review');
  return bar+(rows.length?'<div class="lead">'+reviews.length+' 次复盘 · 点击查看知识图解、项目数据和可验证的改进</div>'+reviewList(reviews.slice(0,count))+more(reviews.length):onboarding());
 }
+/*decisions.js*/
+function strategyLinks(r){
+ const root=teaching.get(r.id),parent=r.agent.revises;
+ const next=checks.get(r.id+'-agent')?.history.filter(h=>h.r.agent?.revises===r.id)||[];
+ if(!root&&!parent&&!next.length)return '';
+ const link=(target,label,kind='agent')=>{
+   const topic=kind==='practice'?target.learning.topic:target.agent.action;
+   return '<button data-ref="'+target.id+'" data-focus="'+kind+'"><small>'+label+' · '+esc(target.state[kind])+'</small>'+
+      '<span>'+esc(brief(topic,64))+'</span>'+icon('next')+'</button>';
+ };
+ return '<div class="strategyLinks">'+(root?link(refMap.get(root),'关联练习','practice'):'')+
+   (parent?link(refMap.get(parent),'上一版'):'')+next.map(h=>link(h.r,'下一版')).join('')+'</div>';
+}
 function library(list){
  if(tab==='pending'){
    const picks=pending(list).filter(o=>kind==='all'||o.k===kind);
@@ -542,18 +579,20 @@ function library(list){
    return '<div class="lead flex wrap">'+blocks+'<small>共 '+picks.length+' 项 · 进入记录后可复制跟进指令</small></div>'+(picks.length?resultList(picks.slice(0,count).map(task))+more(picks.length):noMore('没有待验证的事项。'));
  }
  const learn=tab==='learn',k=learn?'practice':'agent';
- const picks=list.filter(r=>r.state[k]).filter(r=>kind==='all'||r.state[k]===kind);
- const options=learn?['待练习','再练习','已验证']:['待判断','已采纳','观察中','有效','无效','已拒绝'];
+ const picks=list.filter(r=>r.state[k]&&matchesProject(r,k)&&(kind==='all'||r.state[k]===kind));
+ const options=learn?['待练习','再练习','已验证',...(rows.some(r=>r.state.practice==='已澄清')?['已澄清']:[])]:['待判断','已采纳','观察中','有效','无效','已拒绝'];
  let h='<div class="lead flex wrap" style="overflow:auto">'+segment('kind',[['all','全部'],...options.map(s=>[s,s])],kind)+'<small>'+picks.length+' 项</small></div>';
  if(!picks.length)return h+noMore('这里还没有匹配的记录。');
  return h+'<div class="library">'+picks.slice(0,count).map(r=>{
    const l=r.learning,a=r.agent,e=l?.extension;
-   const body=learn?'<h2>'+esc(l.topic)+'</h2><p>'+esc(l.insight)+'</p>':'<h2>'+esc(a.action)+'</h2><p>'+esc(a.observation)+'</p>';
+   const body=learn?'<h2>'+esc(l.topic)+'</h2><p>'+esc(r.state.practice==='已澄清'?'已更正 · '+practiceHistory(r).at(-1).evidence:l.insight)+'</p>':'<h2>'+esc(a.action)+'</h2><p>'+esc(a.observation)+'</p>';
     const proof=['有效','无效'].includes(r.state.agent)&&checks.get(r.id+'-agent')?.history.at(-1).evidence;
     const extra=learn?(e?'<b>新知识 · '+esc(e.concept)+'</b>'+esc(e.explanation):esc(l.question)):
       proof?'<b>最新验证证据</b>'+esc(proof):'<b>验证办法</b>'+esc(a.check);
-    const visual=learn?(l.diagram?graphic(r):metrics(r).replace('<h2>前后对比</h2>','')):'';
-    return '<section class="panel note" data-card="'+r.id+'"><div class="between"><small>'+time(r)+'　/　'+esc(r.scope)+'</small>'+state(r.state[k],k)+'</div><div>'+body+'</div>'+visual+'<div class="mini">'+extra+'</div>'+tagButtons(r)+'<div class="entryActions">'+openRow(r.id,learn?'查看知识与实践':'查看策略与证据')+(learn?practiceButton(r.id):'')+'</div></section>';
+    const visual=learn?(l.diagram?graphic(r):metrics(r).replace('<h2>前后对比</h2>','')):strategyLinks(r);
+    const feedback=learn?practiceButton(r.id):feedbackButton(r.id,'agent');
+    const label=learn?methodLabels[practiceHistory(r).at(-1)?.method]:null;
+    return '<section class="panel note" data-card="'+r.id+'"><div class="between"><small>'+time(r)+'　/　'+esc(checkScope(r,k))+'</small>'+state(label||r.state[k],k)+'</div><div>'+body+'</div>'+visual+'<div class="mini">'+extra+'</div>'+tagButtons(r)+'<div class="entryActions">'+openRow(r.id,learn?'查看知识与实践':'查看策略与证据')+feedback+'</div></section>';
  }).join('')+'</div>'+more(picks.length);
 }
 function graphic(r){
@@ -580,17 +619,19 @@ function detail(r){
  const l=r.learning,e=l?.extension;
  let h='<button class="textlink back" id="back">'+icon('back')+'返回'+tabs[tab]+'</button>';
  h+='<section class="banner panel"><div class="between wrap"><small>'+time(r)+'　/　'+esc(r.scope)+(r.partial?'　·　局部记录':'')+'</small>'+tagButtons(r)+'</div><h1>'+esc(r.title)+'</h1>';
- if(l)h+='<div class="flex kicker">'+icon('light')+'学到了什么 · '+esc(l.topic)+'</div><p class="bodyText" style="margin-top:7px">'+esc(l.insight)+'</p>';
+ if(r.state.practice==='已澄清')h+='<div class="advice"><h3>原判断已更正</h3><p>'+esc(practiceHistory(r).at(-1).evidence)+'</p></div>';
+ if(l)h+='<div class="flex kicker">'+icon('light')+(r.state.practice==='已澄清'?'原记录 · ':'学到了什么 · ')+esc(l.topic)+'</div><p class="bodyText" style="margin-top:7px">'+esc(l.insight)+'</p>';
+ if(l?.decision)h+=decisionDetail(r);
  h+=graphic(r)+metrics(r);
  if(e)h+='<div class="advice"><h3 class="flex">'+icon('sparkle')+'新知识 · '+esc(e.concept)+'</h3><p style="margin:5px 0">'+esc(e.explanation)+'</p><p>'+esc(e.example)+'</p></div>';
   if(l)h+='<details id="item-practice"><summary>试一试　·　'+esc(r.state.practice)+'</summary>'+fact('思考题',l.question)+fact('动手实践',l.practice)+'<div class="entryActions"><button class="textlink" data-command="practice">在对话中练习'+icon('arrow')+'</button>'+practiceButton(r.id)+'</div></details>';
  h+='</section>';
  if(r.agent||r.change)h+='<div class="detailsGrid">'+['change','agent'].filter(k=>r[k]).map(k=>{
     const a=r[k];
-     return '<section id="item-'+k+'" class="panel"><div class="between"><h2 class="flex">'+mark(k)+names[k]+'</h2>'+state(r.state[k],k)+'</div>'+fact('观察',a.observation)+fact('建议',a.action)+fact('如何验证',a.check)+'<div class="entryActions"><button class="textlink" data-command="'+k+'">在对话中跟进'+icon('arrow')+'</button>'+feedbackButton(r.id,k)+'</div></section>';
+     return '<section id="item-'+k+'" class="panel"><div class="between"><h2 class="flex">'+mark(k)+names[k]+'</h2>'+state(r.state[k],k)+'</div>'+fact('观察',a.observation)+fact('建议',a.action)+fact('如何验证',a.check)+(k==='agent'?strategyLinks(r):'')+'<div class="entryActions"><button class="textlink" data-command="'+k+'">在对话中跟进'+icon('arrow')+'</button>'+feedbackButton(r.id,k)+'</div></section>';
  }).join('')+'</div>';
  h+='<section class="panel"><h2>记录依据</h2><ul>'+r.results.map((x,i)=>'<li id="result-'+i+'">'+(r.result_projects?'<b>'+esc(projectLabel(r.result_projects[i]))+'</b>　':'')+esc(x)+'</li>').join('')+'</ul><small>'+esc(r.start)+' — '+esc(r.at)+'　·　'+r.id+'</small></section>';
- const evidence=(a,target,label)=>'<button class="line" data-ref="'+target.id+'">'+mark(a.kind)+'<span class="grow"><small>'+label+' '+time(target)+'　·　'+names[a.kind]+'</small><h3>'+esc(a.evidence)+'</h3></span>'+state(a.status,a.kind)+icon('next')+'</button>';
+ const evidence=(a,target,label)=>'<button class="line" data-ref="'+target.id+'">'+mark(a.kind)+'<span class="grow"><small>'+label+' '+time(target)+'　·　'+names[a.kind]+'</small><h3>'+esc(a.evidence)+'</h3></span>'+state(methodLabels[a.method]||a.status,a.kind)+icon('next')+'</button>';
  const links=(r.followups||[]).map(a=>evidence(a,refMap.get(a.ref),'回看'));
  for(const other of rows)for(const a of other.followups||[])if(a.ref===r.id)links.push(evidence(a,other,'后续'));
  if(links.length)h+=title('验证记录')+resultList(links);
@@ -701,6 +742,7 @@ function installCoach(){
    </div>
    <div class="coachBottom" id="chatBottom">
     <div class="composer">
+     <div id="coachMode" hidden><span></span><button id="writeDecision">自己出题</button><button id="cancelDecision" aria-label="取消决策练习模式" title="改为普通问答">${icon('close')}</button></div>
      <textarea id="question" aria-label="学习问题" maxlength="3000" rows="3" placeholder="输入问题，或说说你的判断…"></textarea>
      <div class="between">
       <span id="coachStatus" role="status"></span>
@@ -712,13 +754,26 @@ function installCoach(){
   </dialog>`);
  const panel=$('coachDialog'),question=$('question'),goals=$('goals');
  const desktop=matchMedia('(min-width:960px)');
- let docked=true,loaded=false,available=false,busy=false;
+ let docked=true,loaded=false,available=false,busy=false,source=null,loading=null;
+ function setSource(next){
+   source=next;
+   $('coachMode').hidden=!source;
+   $('coachMode').querySelector('span').textContent=source?'决策练习 · '+source.project:'';
+   panel.querySelector('.coachNotice').textContent=source?'发送时只附学习目标，开启新话题。请先核对项目摘要。':'发送时附上学习目标和最近两轮问答。对话不自动存档。';
+ }
+ $('cancelDecision').onclick=()=>{setSource(null);question.focus()};
+ $('writeDecision').onclick=()=>{
+   if(!source)return;
+   if(panel.matches(':modal'))panel.close();
+   openDraft({decision:source});
+ };
  const notice=(id,text,error=false)=>{
    $(id).textContent=text;
    $(id).classList.toggle('error',error);
  };
  function controls(){
    $('editGoals').disabled=!loaded||busy;
+   $('cancelDecision').disabled=$('writeDecision').disabled=busy;
    $('ask').disabled=!loaded||!available||busy||!question.value.trim();
    $('saveGoals').disabled=!loaded||busy||!goals.value.trim()||new TextEncoder().encode(goals.value).length>16384;
    goals.readOnly=busy;
@@ -732,7 +787,11 @@ function installCoach(){
    $('coachBody').scrollTop=edit?0:$('coachBody').scrollHeight;
    if(panel.open)(edit?goals:question).focus();
  }
- async function loadProfile(){
+ function loadProfile(){
+   if(!loading)loading=readProfile().finally(()=>{loading=null});
+   return loading;
+ }
+ async function readProfile(){
    busy=true;
    controls();
    $('reloadProfile').hidden=true;
@@ -764,21 +823,25 @@ function installCoach(){
  async function send(){
    const text=question.value.trim();
    if(!text||busy||!available)return;
+   const decisionSource=source;
    busy=true;
    controls();
    const prompt=message(text,'question');
    question.value='';
    notice('coachStatus','Codex 正在回答…');
    try{
-     const {answer,draft}=await api('ask',{question:text});
+     const {answer,draft}=await api('ask',decisionSource?{question:text,mode:'decision'}:{question:text});
+     setSource(null);
      const reply=message(answer,'answer');
      const prepare=document.createElement('button');
      prepare.className='textlink';
      prepare.dataset.prepareDraft='';
-     prepare.textContent='整理为学习卡';
+     prepare.textContent=decisionSource?'整理为决策练习':'整理为学习卡';
      prepare.onclick=()=>{
        if(panel.matches(':modal'))panel.close();
-       openDraft(draft||{topic:[...text].slice(0,100).join(''),insight:[...answer].slice(0,400).join(''),question:'',practice:'',tags:[]});
+       if(decisionSource){
+         openDraft({...draft,decision:{...draft?.decision,...decisionSource}});
+       }else openDraft(draft||{topic:[...text].slice(0,100).join(''),insight:[...answer].slice(0,400).join(''),question:'',practice:'',tags:[]});
      };
      reply.after(prepare);
      $('coachBody').scrollTop=reply.offsetTop-18;
@@ -804,7 +867,7 @@ function installCoach(){
    if(!panel.matches(':modal'))docked=false;
    panel.close();
  }
- async function open(prompt,sendNow=false){
+ async function open(prompt,sendNow=false,decisionSource=null){
    if(!desktop.matches||document.querySelector('#studioDialog[open]')){
      // Keep the practice form intact beneath its own consultation.
      if(!panel.matches(':modal')){panel.open=false;panel.showModal()}
@@ -813,14 +876,17 @@ function installCoach(){
      panel.open=true;
    }
    showEditor(!prompt&&!$('goalEditor').hidden);
-   if(!loaded&&!busy)await loadProfile();
+   if(!loaded)await loadProfile();
    if(!prompt||!panel.open)return;
    if(busy){notice('coachStatus','请等当前请求完成，再重新提问。');return}
    if(question.value.trim()){
      notice('coachStatus','已有未发送的问题，已保留草稿。');
      return;
    }
+   setSource(decisionSource);
+   if(available)notice('coachStatus','请核对内容再发送');
    question.value=prompt;
+   question.scrollTop=0;
    controls();
    if(sendNow&&available)await send();
  }
@@ -848,7 +914,11 @@ function installCoach(){
  $('editGoals').onclick=()=>showEditor($('goalEditor').hidden);
  $('reloadProfile').onclick=loadProfile;
  $('ask').onclick=send;
- question.oninput=controls;
+ question.oninput=()=>{
+   if(!question.value.trim())setSource(null);
+   if(available&&!busy)notice('coachStatus','Ctrl + Enter 发送');
+   controls();
+ };
  question.onkeydown=e=>{
    if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&!e.isComposing){e.preventDefault();send()}
  };
@@ -878,14 +948,15 @@ function installCoach(){
  return open;
 }
 const coachLauncher=session&&installCoach();
-function openCoach(text=''){
- if(coachLauncher)return coachLauncher(text);
+function openCoach(text='',source=null){
+ if(coachLauncher)return coachLauncher(text,false,source);
 }
 function paint(){
  const list=visible();top(list);
  let content;
  if(active)content=detail(active);
  else if(tab==='agent')content=agentPage(list);
+ else if(tab==='learn')content=learnPage(list);
  else if(tab==='review')content=reviewPage(list);
  else if(!rows.length)content=onboarding();
  else if(!list.length)content=noMore('没有匹配的记录。');
@@ -898,10 +969,13 @@ function move(v){
  active=null;tab=v;kind='all';count=12;
  agentView='projects';
  reviewView='work';
+ learnView='cards';decisionProject='';decisionId='';
  expandedProjects.clear();
 }
 function jumpToTop(){
- if(location.hash==='#checks'&&reviewView!=='checks')history.replaceState(null,'',location.href.split('#')[0]);
+ if((location.hash==='#checks'&&reviewView!=='checks')||(location.hash==='#decisions'&&learnView!=='decisions')){
+   history.replaceState(null,'',location.href.split('#')[0]);
+ }
  paint();window.scrollTo(0,0);
 }
 let origin=null;
@@ -958,7 +1032,7 @@ function applyRecords(data){
  });
  const offset=first&&first.getBoundingClientRect().top;
  ({rows,bytes,limit}=data);
- ({refMap,checks,searchText,recent,tags}=next);
+ ({refMap,checks,projectExercises,teaching,searchText,recent,tags}=next);
  if(active)active=refMap.get(active.id)||null;
  updateSummary();
  paint();
@@ -969,7 +1043,7 @@ function applyRecords(data){
    el.dataset.ref===first.dataset.ref&&el.dataset.card===first.dataset.card&&el.dataset.focus===first.dataset.focus);
  window.scrollTo(0,same?window.scrollY+same.getBoundingClientRect().top-offset:topBefore);
 }
-let recordsETag=null,recordsJob=null;
+let recordsETag=document.querySelector('meta[name="records-etag"]')?.content,recordsJob=null;
 async function refreshRecords(){
  if(!session)return;
  // A save during a poll must wait for a fresh read, never reuse the pre-save request.
@@ -1017,6 +1091,12 @@ document.addEventListener('click',e=>{
  if(d.trend){trendMode=d.trend;paint();return}
  if(d.mix){mix=d.mix;paint();return}
  if(d.checkAsk){askCheck(checks.get(d.checkAsk));return}
+ if(d.learnView||d.decisionsFor||d.decisionId||'allDecisions' in d){
+   changeLearningView(d);
+   return;
+ }
+ if(d.caseAnswer){showCaseAnswer(b);return}
+ if(d.caseReset){resetCaseAnswer();return}
  if(d.expandProject){
    const group=shownProjects[d.expandProject],key=group.key;
    if(expandedProjects.has(key))expandedProjects.delete(key);
@@ -1059,6 +1139,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active&&!document.q
 /*STUDIO*/
 function checkLink(){
  if(location.hash==='#checks'){move('review');reviewView='checks'}
+ if(location.hash==='#decisions'){move('learn');learnView='decisions'}
 }
 window.addEventListener('hashchange',()=>{checkLink();jumpToTop()});
 checkLink();

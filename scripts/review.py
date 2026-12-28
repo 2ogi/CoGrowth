@@ -1,5 +1,6 @@
 """Local learning, Agent experiments and reviews. Python 3.10+ standard library only."""
 import argparse
+import io
 import json
 import os
 import re
@@ -22,7 +23,10 @@ ENTRY_LIMIT = 12 * 1024
 LOG_LIMIT = 4 * 1024 * 1024
 VIEW_LIMIT = 5 * 1024 * 1024
 CHANGE_STATES = ("待判断", "观察中", "已采纳", "有效", "无效", "已拒绝")
-STATES = {"practice": ("待练习", "再练习", "已验证"), "change": CHANGE_STATES, "agent": CHANGE_STATES}
+REVISION_STATES = ("观察中", "有效", "无效")
+STATES = {"practice": ("待练习", "再练习", "已验证", "已澄清"), "change": CHANGE_STATES, "agent": CHANGE_STATES}
+PRACTICE_STATUS = {"again": "再练习", "hint": "再练习", "independent": "已验证", "transfer": "已验证",
+                   "correction": "已澄清"}
 ITEMS = {"practice": "learning", "change": "change", "agent": "agent"}
 WEB_TYPES = ("learn", "agent", "change")
 REQUEST_ID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", re.I)
@@ -51,7 +55,16 @@ def text_fields(obj, required, optional=()):
 
 
 def validate_learning(item):
-    text_fields(item, ("topic", "insight", "question", "practice"), ("extension", "diagram"))
+    text_fields(item, ("topic", "insight", "question", "practice"), ("extension", "diagram", "decision"))
+    if "decision" in item:
+        decision = item["decision"]
+        text_fields(decision, ("choice", "boundary"), ("project", "ref"))
+        if "project" in decision:
+            require(decision["project"] is not None, "没有确认项目时请省略 project")
+            decision["project"] = project_alias(decision["project"])
+        if "ref" in decision:
+            short(decision["ref"])
+            require("project" in decision, "引用复盘时请指定对应的项目别名")
     if "extension" in item:
         text_fields(item["extension"], ("concept", "explanation", "example"))
     if "diagram" in item:
@@ -153,19 +166,41 @@ def validate(row, index, *, stored=False):
     short(row["scope"])
     if "learning" in row:
         validate_learning(row["learning"])
-    for name in ("change", "agent"):
-        if name in row:
-            text_fields(row[name], ("observation", "action", "check"))
+        decision = row["learning"].get("decision")
+        if decision:
+            is_review = row.get("type", "review") == "review"
+            require(is_review or row["type"] == "learn", "决策练习请写入工作复盘或个人学习")
+            require(not (is_review and "ref" in decision), "复盘中的决策须对应本次工作")
+            if "project" in decision:
+                # Project tags alone cannot establish provenance across two reviews.
+                source = row if is_review else index.get(decision.get("ref"), {})
+                require(decision["project"] in source.get("result_projects", []),
+                        "该复盘没有此项目的工作结果，请核对记录编号与项目别名")
+    if "change" in row:
+        text_fields(row["change"], ("observation", "action", "check"))
+    if "agent" in row:
+        text_fields(row["agent"], ("observation", "action", "check"), ("revises",))
     updates = row.get("followups", [])
     require(isinstance(updates, list) and len(updates) <= 6, "每次最多跟进 6 项")
     seen = set()
     for item in updates:
-        text_fields(item, ("ref", "kind", "status", "evidence"))
+        text_fields(item, ("ref", "kind", "status", "evidence"), ("method",))
         ref, kind = item["ref"], item["kind"]
         require(kind in STATES and item["status"] in STATES[kind][1:], "未知跟进状态")
+        if "method" in item:
+            method = item["method"]
+            require(kind == "practice" and isinstance(method, str) and PRACTICE_STATUS.get(method) == item["status"],
+                    "练习方式和验证状态不一致")
         require(ref in index and ITEMS[kind] in index[ref], "引用的记录或对应事项不存在")
         require((ref, kind) not in seen, "同一次复盘请合并对同一事项的跟进")
         seen.add((ref, kind))
+    if "revises" in row.get("agent", {}):
+        parent = row["agent"]["revises"]
+        short(parent)
+        require(row.get("type") == "agent" and any(
+            item["kind"] == "agent" and item["ref"] == parent and item["status"] in REVISION_STATES
+            for item in updates
+        ), "修订策略时须在同一条 agent 记录中跟进上一版的观察或复测结果")
     if row.get("type") == "change":
         require(len(results) == 1, "项目改进反馈只保留一条操作说明")
         require(updates and all(item["kind"] == "change" for item in updates),
@@ -238,15 +273,38 @@ def snapshot(home: Path) -> dict:
     return dashboard_data(index, size, False)
 
 
-def page(index, size, demo):
-    data = dashboard_data(index, size, demo)
-    # The data block is inert. Prevent an HTML closing tag inside any user text.
-    payload = encode(data).decode().replace("<", r"\u003c")
+def page_parts(index, size, demo):
     template = TEMPLATE.read_text(encoding="utf-8")
     require(template.count("<!--DATA-->") == 1, "看板模板缺少数据位置")
-    body = template.replace("<!--DATA-->", payload).encode()
-    require(len(body) <= VIEW_LIMIT, "看板超过 5 MiB，请先精简记录")
-    return body
+    for extension in ("css", "js"):
+        asset = TEMPLATE.with_name("decisions." + extension)
+        marker = "/*" + asset.name + "*/"
+        require(template.count(marker) == 1, "看板模板缺少决策练习组件")
+        template = template.replace(marker, asset.read_text(encoding="utf-8"))
+    head, tail = template.split("<!--DATA-->")
+    yield head.encode()
+    data = dashboard_data(index, size, demo)
+    yield b'{"rows":['
+    for i, row in enumerate(data.pop("rows")):
+        if i:
+            yield b","
+        # A note may contain a closing HTML tag or template marker.
+        yield encode(row).replace(b"<", br"\u003c")
+    yield b"]," + encode(data)[1:]
+    yield tail.encode()
+
+
+def page(index, size, demo, *, check_only=False):
+    # Web saves need the exact export size but do not write an offline snapshot.
+    output = None if check_only else io.BytesIO()
+    used = 0
+    for part in page_parts(index, size, demo):
+        used += len(part)
+        require(used <= VIEW_LIMIT, "看板超过 5 MiB，请先精简记录")
+        if output is not None:
+            output.write(part)
+    if output is not None:
+        return output.getvalue()
 
 
 def atomic(path, content):
@@ -389,9 +447,13 @@ def append_record(log, index, entry, *, request_id=None):
         entry["request_id"] = request_id
     require(len(encode(entry)) + 1 <= ENTRY_LIMIT, "编码后的记录超过 12 KiB")
     updated = {**index, key(entry): entry}
-    content = b"".join(encode(r) + b"\n" for r in updated.values())
-    require(len(content) <= LOG_LIMIT, "日志将超过 4 MiB，已停止写入并保留历史")
-    html = page(updated, len(content), False)
+    stream = io.BytesIO()
+    for r in updated.values():
+        stream.write(encode(r))
+        stream.write(b"\n")
+        require(stream.tell() <= LOG_LIMIT, "日志将超过 4 MiB，已停止写入并保留历史")
+    content = stream.getvalue()
+    html = page(updated, len(content), False, check_only=request_id is not None)
     if request_id is not None and not index:
         set_baseline(log.parent, index)
     atomic(log, content)
@@ -421,6 +483,11 @@ def save_web(home: Path, request_id: str, entry: dict) -> str:
     with locked(home, wait=1.3):
         log = home / "reviews.jsonl"
         index = read_log(log)
+        strategy = entry.get("agent")
+        if isinstance(strategy, dict) and isinstance(strategy.get("revises"), str):
+            # Use the original topic for a revision, including retries of the same form.
+            parent = index.get(strategy["revises"], {})
+            entry = dict(entry, tags=parent.get("tags") or ["策略复测"])
         for ref, row in reversed(index.items()):
             if row.get("request_id") == request_id:
                 replay = dict(entry, start=row["start"], at=row["at"], request_id=request_id)
@@ -485,26 +552,39 @@ def matching_items(index, query, recall, purpose):
     for ref, row in reversed(index.items()):
         tags = row.get("tags", [])
         projects = row.get("result_projects", [])
-        common = (ref, row["scope"], row["title"], *tags, *filter(None, projects))
+        common = (ref, row["scope"], row["title"], *tags)
         for kind, field in ITEMS.items():
             if field not in row:
                 continue
             evidence_ref, update = latest.get((ref, kind), (None, {}))
             status = update.get("status", STATES[kind][0])
             if recall:
+                if purpose == "work" and status == "已澄清":
+                    continue
                 if purpose == "learn" and kind != "practice":
                     continue
                 if kind != "practice" and not (kind == "agent" and status in ("已采纳", "有效")):
                     continue
-            elif status in ("已验证", "有效", "无效", "已拒绝"):
+            elif status in ("已验证", "已澄清", "有效", "无效", "已拒绝"):
                 continue
             detail = row[field]
-            if query and not any(query in word.casefold() for word in (*common, *words(detail))):
+            aliases = projects
+            if "decision" in detail:
+                decision = detail["decision"]
+                assigned = decision.get("project")
+                aliases = [assigned] if assigned else []
+                source = index[decision["ref"]] if "ref" in decision else row
+                if query and query != (assigned or "").casefold() and any(
+                        query == name.casefold() for name in source.get("result_projects", []) if name):
+                    continue
+            if query and not any(query in word.casefold() for word in (*common, *filter(None, aliases), *words(detail))):
                 continue
             hit = dict(ref=ref, kind=kind, status=status, scope=row["scope"], tags=tags,
                        detail=detail, evidence=update.get("evidence"), evidence_ref=evidence_ref)
-            if projects:
-                hit["result_projects"] = projects
+            if "method" in update:
+                hit["method"] = update["method"]
+            if aliases:
+                hit["result_projects"] = aliases
             yield hit
 
 
