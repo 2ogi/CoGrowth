@@ -1,0 +1,298 @@
+"""Regression checks for the local data boundary. No user profile required."""
+import contextlib
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from scripts import review as app
+
+
+class ReviewTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.log = self.home / "reviews.jsonl"
+        self.view = self.home / "dashboard.html"
+        self.learn = dict(topic="清单去重", insight="同名的不同版本不能合并", question="如何区分？", practice="对照两条记录")
+        self.agent = dict(observation="遗漏版本", action="先列出版本差异", check="用另一对文档比较")
+        self.example = [dict(start=f"2026-03-0{i}T09:00:00+08:00", at=f"2026-03-0{i}T18:00:00+08:00",
+                             title=f"整理第{i}批", scope="说明书", results=[f"复核了 {i} 份资料"]) for i in range(2, 5)]
+        self.first = app.key(self.example[0])
+        self.example[0].update(learning=self.learn, change=dict(observation="目录缺字段", action="加版本列", check="重建目录"))
+        self.example[1]["followups"] = [
+            dict(ref=self.first, kind="practice", status="已验证", evidence="解释了两份文档的差别"),
+            dict(ref=self.first, kind="change", status="有效", evidence="两个版本都能找到"),
+        ]
+
+    def call(self, *args):
+        buf = io.StringIO()
+        with patch("sys.argv", ["review", "--home", str(self.home), *args]), contextlib.redirect_stdout(buf):
+            app.run()
+        return buf.getvalue()
+
+    def add(self, row):
+        draft = self.home / "input.json"
+        draft.write_bytes(app.encode(row))
+        self.call("add", str(draft))
+
+    def test_init_creates_empty_home_and_preserves_existing_data(self):
+        self.call("init")
+        goals = self.home / "goals.md"
+        baseline = (self.home / "baseline.txt").read_bytes()
+        self.assertEqual(app.read_goals(goals), app.read_goals(app.GOALS_TEMPLATE))
+        self.assertTrue(self.view.is_file())
+        self.assertFalse(self.log.exists())
+        original = "## 数据分析\n独立解释抽样偏差。\n\n## 写作\n完成大纲。"
+        goals.write_text(original, encoding="utf-8")
+        self.add(self.example[0])
+        before = self.log.read_bytes()
+        self.assertEqual(app.init(self.home), self.view)
+        self.assertEqual(self.log.read_bytes(), before)
+        self.assertEqual((self.home / "baseline.txt").read_bytes(), baseline)
+        self.assertEqual(self.call("goals").strip(), original)
+        self.assertEqual(self.call("goals", "show", "抽样").strip(), "## 数据分析\n独立解释抽样偏差。")
+        self.assertEqual(self.call("goals", "show", "其他"), "")
+        self.assertNotIn("抽样偏差", self.view.read_text(encoding="utf-8"))
+        with self.assertRaises(ValueError):
+            app.init(app.ROOT / "private")
+
+    def test_init_retains_preexisting_log_without_baseline(self):
+        self.add(self.example[0])
+        self.call("init")
+        self.assertFalse((self.home / "baseline.txt").exists())
+        self.assertEqual(json.loads(self.call("status"))["start"], self.example[0]["at"])
+
+    def test_goals_transfer_only_markdown_and_do_not_overwrite(self):
+        note = "# 学习目标\n\n解释抽样偏差。"
+        (self.home / "goals.md").write_text(note, encoding="utf-8")
+        self.add(self.example[0])
+        target = self.home / "transfer.md"
+        self.call("goals", "export", str(target))
+        self.assertEqual(target.read_bytes(), note.encode("utf-8"))
+        with self.assertRaises(FileExistsError):
+            self.call("goals", "export", str(target))
+        with self.assertRaises(ValueError):
+            self.call("goals", "export", str(app.ROOT / "report.md"))
+        self.home = self.home / "second"
+        self.call("init")
+        self.call("goals", "import", str(target))
+        self.call("goals", "import", str(target))
+        self.assertEqual(self.call("goals", "show").strip(), note)
+        self.assertEqual(json.loads(self.call("status"))["count"], 0)
+        target.write_text("# 新目标", encoding="utf-8")
+        with self.assertRaises(ValueError):
+            self.call("goals", "import", str(target))
+        self.assertEqual(self.call("goals").strip(), note)
+
+    def test_reject_invalid_profile_without_echo_or_overwrite(self):
+        self.call("init")
+        path = self.home / "goals.md"
+        original = path.read_bytes()
+        source = self.home / "incoming.md"
+        for invalid in (" ", "中" * 5500, "不可见\0内容", "请打开 /tmp/sample/data",
+                        "password=NOT_A_REAL_SECRET", "<html>Demo</html>", '{"results": ["log"]}'):
+            source.write_text(invalid, encoding="utf-8")
+            with self.assertRaises(ValueError) as err:
+                self.call("goals", "import", str(source))
+            self.assertNotIn("NOT_A_REAL_SECRET", str(err.exception))
+            self.assertEqual(path.read_bytes(), original)
+        path.write_text("请查看 C:\\docs\\sample.md", encoding="utf-8")
+        dest = self.home / "transfer.md"
+        with self.assertRaises(ValueError):
+            self.call("goals", "export", str(dest))
+        self.assertFalse(dest.exists())
+
+    def test_recall_work_prioritizes_validated_strategies_over_recent_practice(self):
+        item = dict(self.example[0], type="agent", agent=self.agent, tags=["错误恢复"])
+        self.add(item)
+        self.add(dict(self.example[1], type="agent", agent=self.agent, tags=["错误恢复"],
+                      followups=[dict(ref=self.first, kind="agent", status="有效", evidence="已复测")]))
+        self.add(dict(self.example[2], type="agent", followups=[
+            dict(ref=app.key(self.example[1]), kind="agent", status="已采纳", evidence="已选择")
+        ]))
+        for day in range(1, 4):
+            self.add(dict(self.example[0], at=f"2026-04-0{day}T10:00:00Z", type="learn",
+                          tags=["错误恢复"], results=[str(day)]))
+        def find(*opts):
+            return [json.loads(line) for line in self.call("recall", "错误恢复", *opts).splitlines()]
+        default = find()
+        self.assertEqual(default, find("--for", "learn"))
+        self.assertEqual([x["kind"] for x in default], ["practice"] * 3)
+        work = find("--for", "work")
+        self.assertEqual([x["status"] for x in work], ["有效", "已采纳", "待练习"])
+        self.assertEqual(work[0]["ref"], self.first)
+        self.assertEqual(work[0]["evidence"], "已复测")
+
+    def test_baseline_is_opt_in_and_never_resets(self):
+        baseline = self.call("baseline").strip()
+        state = json.loads(self.call("status"))
+        self.assertEqual(state["start"], baseline)
+        self.assertEqual(state["baseline"], baseline)
+        self.assertFalse(self.log.exists())
+        (self.home / "baseline.txt").write_text("2026-03-01T10:00:00Z", encoding="utf-8")
+        self.assertEqual(self.call("baseline").strip(), "2026-03-01T10:00:00Z")
+        self.add(dict(self.example[0], type="learn"))
+        self.add(dict(self.example[1], type="agent", agent=self.agent))
+        self.assertEqual(json.loads(self.call("status"))["start"], "2026-03-01T10:00:00Z")
+        self.add(self.example[2])
+        self.assertEqual(json.loads(self.call("status"))["start"], self.example[2]["at"])
+
+    def test_explicit_earlier_review_does_not_rewind_baseline(self):
+        baseline = self.call("baseline").strip()
+        self.add(self.example[0])
+        self.assertEqual(json.loads(self.call("status"))["start"], baseline)
+
+    def test_baseline_does_not_skip_stored_partial(self):
+        self.add(dict(self.example[0], partial=True))
+        with self.assertRaises(ValueError):
+            self.call("baseline")
+        self.assertFalse((self.home / "baseline.txt").exists())
+        self.assertEqual(json.loads(self.call("status"))["count"], 1)
+
+    def test_independent_states_and_tagged_recall(self):
+        note = dict(self.learn, extension=dict(concept="唯一键", explanation="标识一个版本", example="标题和版本"),
+                    diagram=dict(steps=["读取", "核对", "合并"], caption="先核对再合并"))
+        self.add(dict(self.example[0], tags=[" 文档 ", "文档", "API", "api"], agent=self.agent,
+                      learning=note, metrics=[dict(label="误删", before=1, after=0, unit="条")]))
+        todo = [json.loads(line) for line in self.call("pending", "api").splitlines()]
+        self.assertEqual({row["kind"] for row in todo}, {"practice", "change", "agent"})
+        self.assertEqual(todo[0]["tags"], ["文档", "API"])
+        self.assertEqual(json.loads(self.call("recall", "唯一键"))["detail"], note)
+        self.assertEqual(self.call("recall", "版本差异"), "")
+        self.assertEqual(self.call("recall", "无关"), "")
+        self.assertEqual(json.loads(self.call("recall", "核对"))["kind"], "practice")
+        decision = dict(ref=self.first, kind="agent", status="已采纳", evidence="同意试用")
+        self.add(dict(self.example[1], type="agent", followups=[*self.example[1]["followups"], decision]))
+        strategies = json.loads(self.call("recall", "版本差异"))
+        self.assertEqual(strategies["ref"], self.first)
+        self.assertEqual(strategies["evidence_ref"], app.key(self.example[1]))
+        self.assertEqual(strategies["evidence"], "同意试用")
+        self.assertEqual(strategies["status"], "已采纳")
+        states = json.loads(self.call("status"))["states_by_kind"]
+        self.assertEqual(states["agent"], {"已采纳": 1})
+        self.assertEqual(states["change"], {"有效": 1})
+        self.assertEqual(json.loads(self.call("pending", "文档"))["kind"], "agent")
+        self.add(dict(self.example[2], type="agent", followups=[dict(decision, status="无效", evidence="效果未改善")]))
+        self.assertEqual(self.call("recall", "版本差异"), "")
+        self.assertEqual(self.call("pending"), "")
+        self.assertEqual(json.loads(self.call("status"))["start"], self.example[0]["at"])
+
+    def test_recall_limits_results_to_three_relevant_items(self):
+        for day in range(1, 5):
+            self.add(dict(self.example[0], at=f"2026-04-0{day}T10:00:00Z", results=[str(day)]))
+        found = [json.loads(line) for line in self.call("recall", "清单").splitlines()]
+        self.assertEqual([x["ref"] for x in found], ["20260404T100000Z", "20260403T100000Z", "20260402T100000Z"])
+        with self.assertRaises(ValueError):
+            self.call("recall", "  ")
+
+    def test_reject_invalid_new_fields(self):
+        metric = dict(label="事件", before=1, after=2, unit="次")
+        invalid = [dict(tags=[" "]), dict(tags=["x" * 25]), dict(tags=list("1234567")),
+                   dict(learning=dict(self.learn, diagram=dict(steps=["一步"], caption="图解"))),
+                   dict(learning=dict(self.learn, extension=dict(concept="空"))),
+                   dict(agent=self.learn), dict(type="agent"), dict(type="unknown"),
+                   dict(metrics=[metric] * 4)]
+        invalid.extend(dict(metrics=[dict(metric, before=n)]) for n in (-1, float("inf"), float("nan"), True, "20"))
+        for fields in invalid:
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                self.add(dict(self.example[0], **fields))
+        self.assertFalse(self.log.exists())
+
+    def test_auto_window_skips_partial_reviews(self):
+        state = json.loads(self.call("status"))
+        self.assertEqual(state["start"][:10], state["now"][:10])
+        self.assertEqual(state["start"][11:19], "00:00:00")
+        self.add(self.example[0])
+        self.add(dict(self.example[1], partial=True))
+        state = json.loads(self.call("status"))
+        self.assertEqual(state["last"], self.example[1]["at"])
+        self.assertEqual(state["start"], self.example[0]["at"])
+        self.add(dict(self.example[2], start=state["start"]))
+        self.assertEqual(json.loads(self.call("status"))["start"], self.example[2]["at"])
+
+    def test_first_partial_does_not_skip_other_projects(self):
+        with self.assertRaises(ValueError):
+            self.add(dict(self.example[0], partial="false"))
+        self.add(dict(self.example[0], partial=True))
+        start = json.loads(self.call("status"))["start"]
+        self.assertEqual(app.instant(start), app.instant(self.example[0]["start"]))
+
+    def test_followup_history_and_rebuild(self):
+        self.add(self.example[0])
+        self.assertIn("待练习", self.call("pending"))
+        self.add(self.example[1])
+        self.assertNotIn(self.first, self.call("pending"))
+        state = json.loads(self.call("status"))
+        self.assertEqual(state["states"]["已验证"], 1)
+        self.assertEqual(state["states"]["有效"], 1)
+        self.assertEqual(state["count"], 2)
+        original = self.view.read_bytes()
+        self.call("render")
+        self.assertEqual(original, self.view.read_bytes())
+
+    def test_unknown_reference_and_duplicate(self):
+        with self.assertRaises(ValueError):
+            self.add(self.example[1])
+        self.assertFalse(self.log.exists())
+        self.add(self.example[0])
+        before = self.log.read_bytes()
+        with self.assertRaises(ValueError):
+            self.add(self.example[0])
+        with self.assertRaises(ValueError):
+            self.add(dict(self.example[0], at=self.example[1]["at"]))
+        self.assertEqual(before, self.log.read_bytes())
+
+    def test_limits_keep_old_data(self):
+        self.add(self.example[0])
+        before = self.log.read_bytes(), self.view.read_bytes()
+        for limit in ("ENTRY_LIMIT", "LOG_LIMIT", "VIEW_LIMIT"):
+            with patch.object(app, limit, 32), self.assertRaises(ValueError):
+                self.add(self.example[1])
+        with patch.object(app, "LOG_LIMIT", len(before[0]) + 1):
+            self.assertTrue(json.loads(self.call("status"))["warning"])
+            with self.assertRaises(ValueError):
+                self.add(self.example[1])
+        self.assertEqual(before, (self.log.read_bytes(), self.view.read_bytes()))
+
+    def test_inert_content_and_demo_separation(self):
+        (self.home / "goals.md").write_text("PRIVATE_GOAL", encoding="utf-8")
+        self.add(dict(self.example[0], title="</script><script>alert(1)</script>"))
+        doc = self.view.read_text(encoding="utf-8")
+        self.assertNotIn("</script><script>alert", doc)
+        self.assertNotIn("PRIVATE_GOAL", doc)
+        self.call("demo")
+        self.assertEqual(json.loads(self.call("status"))["count"], 1)
+        self.assertEqual(doc, self.view.read_text(encoding="utf-8"))
+
+    def test_no_repository_writes(self):
+        self.home = app.ROOT / "private"
+        with self.assertRaises(ValueError):
+            self.call("render")
+
+    def test_corrupt_log_is_not_replaced(self):
+        self.log.write_bytes(b'{"truncated"')
+        with self.assertRaises(ValueError):
+            self.call("render")
+        self.assertEqual(self.log.read_bytes(), b'{"truncated"')
+
+    def test_no_silent_overwrite_when_locked(self):
+        (self.home / ".review.lock").touch()
+        with self.assertRaises(ValueError):
+            self.add(self.example[0])
+        self.assertFalse(self.log.exists())
+
+    def test_bad_field_and_invalid_dates(self):
+        for change in (dict(raw_transcript="unexpected"), dict(at="2026-03-05"),
+                       dict(at="2099-12-01T10:00:00Z"), dict(start=self.example[1]["at"]),
+                       dict(results=[]), dict(title=" ")):
+            with self.assertRaises(ValueError):
+                self.add(dict(self.example[0], **change))
+        self.assertFalse(self.log.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

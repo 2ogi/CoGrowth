@@ -1,0 +1,483 @@
+"""Local learning, Agent experiments and reviews. Python 3.10+ standard library only."""
+import argparse
+import json
+import os
+import re
+import sys
+import tempfile
+from collections import Counter
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from heapq import nsmallest
+from itertools import islice
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HOME = ROOT.with_name(ROOT.name + "-local")
+TEMPLATE = ROOT / "assets" / "dashboard.html"
+GOALS_TEMPLATE = ROOT / "examples" / "goals.example.md"
+GOALS_LIMIT = 16 * 1024
+ENTRY_LIMIT = 12 * 1024
+LOG_LIMIT = 4 * 1024 * 1024
+VIEW_LIMIT = 5 * 1024 * 1024
+CHANGE_STATES = ("待判断", "观察中", "已采纳", "有效", "无效", "已拒绝")
+STATES = {"practice": ("待练习", "再练习", "已验证"), "change": CHANGE_STATES, "agent": CHANGE_STATES}
+ITEMS = {"practice": "learning", "change": "change", "agent": "agent"}
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def fields(obj, required, optional=()):
+    require(isinstance(obj, dict) and set(required) <= obj.keys()
+            and obj.keys() <= set(required) | set(optional),
+            f"必填字段 {', '.join(required)}，可选字段 {', '.join(optional) or '无'}")
+
+
+def short(value, limit=400):
+    require(isinstance(value, str) and value.strip() and len(value) <= limit,
+            f"文本须非空且不超过 {limit} 个字符")
+
+
+def text_fields(obj, required, optional=()):
+    fields(obj, required, optional)
+    for name in required:
+        short(obj[name])
+
+
+def validate_learning(item):
+    text_fields(item, ("topic", "insight", "question", "practice"), ("extension", "diagram"))
+    if "extension" in item:
+        text_fields(item["extension"], ("concept", "explanation", "example"))
+    if "diagram" in item:
+        diagram = item["diagram"]
+        fields(diagram, ("steps", "caption"))
+        short(diagram["caption"])
+        steps = diagram["steps"]
+        require(isinstance(steps, list) and 2 <= len(steps) <= 5, "图解须有 2 至 5 步")
+        for step in steps:
+            short(step, 32)
+
+
+def unique_tags(tags):
+    require(isinstance(tags, list) and len(tags) <= 6, "每条记录最多 6 个标签")
+    unique = {}
+    for tag in tags:
+        short(tag, 24)
+        tag = tag.strip()
+        unique.setdefault(tag.casefold(), tag)
+    return list(unique.values())
+
+
+def validate_metrics(metrics):
+    require(isinstance(metrics, list) and len(metrics) <= 3, "每条记录最多 3 项指标")
+    for metric in metrics:
+        fields(metric, ("label", "before", "after", "unit"))
+        short(metric["label"])
+        short(metric["unit"])
+        for name in ("before", "after"):
+            n = metric[name]
+            require(type(n) in (float, int) and 0 <= n <= sys.float_info.max, "指标必须为非负有限数值")
+
+
+def instant(value):
+    short(value)
+    require(len(value) in (20, 25) and value[10] == "T", "时间格式应为 YYYY-MM-DDTHH:MM:SS±HH:MM 或 UTC 的 Z 格式")
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require(dt.tzinfo is not None, "时间须带时区")
+    return dt.astimezone(timezone.utc)
+
+
+def key(row):
+    return instant(row["at"]).strftime("%Y%m%dT%H%M%SZ")
+
+
+def validate(row, index):
+    fields(row, ("start", "at", "scope", "title", "results"),
+           ("type", "learning", "change", "agent", "followups", "partial", "tags", "metrics"))
+    require(row.get("type", "review") in ("review", "learn", "agent"), "type 须为 review、learn 或 agent")
+    require(type(row.get("partial", False)) is bool, "partial 必须为布尔值")
+    if "tags" in row:
+        row["tags"] = unique_tags(row["tags"])
+    if "metrics" in row:
+        validate_metrics(row["metrics"])
+    end = instant(row["at"])
+    require(instant(row["start"]) < end and end.microsecond == 0,
+            "开始时间须早于截止时间，截止时间精确到秒")
+    require(key(row) not in index, "该截止时间已保存，请勿重复提交")
+    if index:
+        last = index[next(reversed(index))]
+        require(end > instant(last["at"]), "截止时间须晚于最近一条记录")
+        require(any(row.get(k) != last.get(k) for k in ("results", "learning", "change", "agent", "metrics", "followups")),
+                "与上次记录内容相同，无需重复保存")
+    short(row["title"])
+    short(row["scope"])
+    results = row["results"]
+    require(isinstance(results, list) and 1 <= len(results) <= 6, "请提供 1 至 6 项有依据的结果")
+    for result in results:
+        short(result)
+    if "learning" in row:
+        validate_learning(row["learning"])
+    for name in ("change", "agent"):
+        if name in row:
+            text_fields(row[name], ("observation", "action", "check"))
+    updates = row.get("followups", [])
+    require(isinstance(updates, list) and len(updates) <= 6, "每次最多跟进 6 项")
+    seen = set()
+    for item in updates:
+        text_fields(item, ("ref", "kind", "status", "evidence"))
+        ref, kind = item["ref"], item["kind"]
+        require(kind in STATES and item["status"] in STATES[kind][1:], "未知跟进状态")
+        require(ref in index and ITEMS[kind] in index[ref], "引用的记录或对应事项不存在")
+        require((ref, kind) not in seen, "同一次复盘请合并对同一事项的跟进")
+        seen.add((ref, kind))
+    for record_type, item_kind in (("learn", "practice"), ("agent", "agent")):
+        if row.get("type") == record_type:
+            require(ITEMS[item_kind] in row or any(i["kind"] == item_kind for i in updates),
+                    f"{record_type} 记录须包含 {ITEMS[item_kind]} 或对应跟进")
+
+
+def encode(obj):
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def read_log(path):
+    index = {}
+    if path.exists():
+        require(path.stat().st_size <= LOG_LIMIT, "日志超出上限，请先检查文件")
+        with path.open("rb") as stream:
+            for n, line in enumerate(stream, 1):
+                try:
+                    require(len(line) <= ENTRY_LIMIT, "记录过大")
+                    row = json.loads(line)
+                    validate(row, index)
+                    index[key(row)] = row
+                except ValueError as exc:
+                    raise ValueError(f"日志第 {n} 行异常，保留原文件。{exc}") from exc
+    return index
+
+
+def latest_feedback(index):
+    latest = {}
+    for ref, row in index.items():
+        for item in row.get("followups", []):
+            latest[item["ref"], item["kind"]] = (ref, item)
+    return latest
+
+
+def current(index):
+    statuses = {ref: {kind: STATES[kind][0] for kind, field in ITEMS.items() if field in row}
+                for ref, row in index.items()}
+    for (ref, kind), (_, item) in latest_feedback(index).items():
+        statuses[ref][kind] = item["status"]
+    return statuses
+
+
+def page(index, size, demo):
+    statuses = current(index)
+    data = {"rows": [dict(row, id=ref, state=statuses[ref]) for ref, row in index.items()],
+            "bytes": size, "limit": LOG_LIMIT, "demo": demo}
+    # The data block is inert. Prevent an HTML closing tag inside any user text.
+    payload = encode(data).decode().replace("<", r"\u003c")
+    template = TEMPLATE.read_text(encoding="utf-8")
+    require(template.count("<!--DATA-->") == 1, "看板模板缺少数据位置")
+    body = template.replace("<!--DATA-->", payload).encode()
+    require(len(body) <= VIEW_LIMIT, "看板超过 5 MiB，请先精简记录")
+    return body
+
+
+def atomic(path, content):
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    name = Path(tmp.name)
+    try:
+        with tmp:
+            tmp.write(content)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        os.replace(name, path)
+    finally:
+        name.unlink(missing_ok=True)
+
+
+def private_home(path: Path) -> Path:
+    home = path.resolve()
+    require(not home.is_relative_to(ROOT), "私人数据目录必须位于项目外")
+    return home
+
+
+def validate_goals(text: str) -> str:
+    require(isinstance(text, str) and text.strip() and "\0" not in text, "目标须为非空 UTF-8 Markdown")
+    require(len(text.encode("utf-8")) <= GOALS_LIMIT, "目标文件最多 16 KiB")
+    return text
+
+
+def read_goals(path: Path) -> str:
+    require(path.suffix.lower() == ".md" and not path.is_symlink() and path.is_file(),
+            "请提供现有的 Markdown 目标文件，尚未创建时请执行 init")
+    with path.open("rb") as stream:
+        raw = stream.read(GOALS_LIMIT + 1)
+    require(len(raw) <= GOALS_LIMIT, "目标文件最多 16 KiB")
+    return validate_goals(raw.decode("utf-8-sig").replace("\r\n", "\n"))
+
+
+def portable_goals(path):
+    text = read_goals(path)
+    # Transfer only the selected Markdown. Reject common accidental pastes without echoing them.
+    unsafe = (r"(?im)(?:[A-Z]:[\\/]|file://|\\\\[^\\\s]+\\|(?:^|\s)~?/[^/\s]+/|"
+              r"-----BEGIN [^\n]*PRIVATE KEY|(?:password|api[_-]?key|token|secret|密码|密钥)\s*[:=]\s*\S|"
+              r"\bbearer\s+\S+|<!doctype\s+html|<html\b|<script\b|^\s*\{.*\"results\"\s*:)")
+    require(not re.search(unsafe, text), "目标中可能含凭据、路径、工作日志或网页。请只保留学习目标后重试")
+    return text
+
+
+def show_goals(path, topic):
+    text = read_goals(path)
+    if not topic:
+        print(text.rstrip())
+        return
+    pattern = r"(?m)(?=^##[ \t]+)" if re.search(r"(?m)^##[ \t]+", text) else r"\n\s*\n"
+    for section in re.split(pattern, text):
+        if topic.casefold() in section.casefold():
+            print(section.strip())
+
+
+def transfer_goals(path, command, file):
+    if command == "export":
+        require(file.suffix.lower() == ".md" and not file.resolve().is_relative_to(ROOT),
+                "请将目标导出至仓库外的新 .md 文件")
+        text = portable_goals(path)
+        with file.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+        print(file)
+        return
+    text = portable_goals(file)
+    if path.exists():
+        existing = read_goals(path)
+        if existing == text:
+            print(path)
+            return
+        require(existing == read_goals(GOALS_TEMPLATE),
+                "已有自定义目标，未覆盖。请手动合并或用 --home 选择新档案")
+    atomic(path, text.encode("utf-8"))
+    print(path)
+
+
+def read_baseline(path):
+    if not path.exists():
+        return None
+    require(path.stat().st_size <= 64, "起点文件格式错误")
+    value = path.read_text(encoding="utf-8").strip()
+    require(instant(value) <= datetime.now(timezone.utc), "起点不能在未来")
+    return value
+
+
+def set_baseline(home, index):
+    path = home / "baseline.txt"
+    timestamp = read_baseline(path)
+    if timestamp is None:
+        require(not index, "已有记录，不能重新设置复盘起点")
+        timestamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        with path.open("x", encoding="utf-8") as stream:
+            stream.write(timestamp)
+    return timestamp
+
+
+@contextmanager
+def locked(home):
+    home.mkdir(parents=True, exist_ok=True)
+    lock = home / ".review.lock"
+    try:
+        handle = lock.open("x")
+    except FileExistsError:
+        raise ValueError("写入中。异常退出后须确认没有其他写入进程再移除 .review.lock") from None
+    try:
+        handle.close()
+        yield
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def init(home: Path) -> Path:
+    home = private_home(home)
+    with locked(home):
+        log = home / "reviews.jsonl"
+        index = read_log(log)
+        dashboard = home / "dashboard.html"
+        html = page(index, log.stat().st_size if log.exists() else 0, False)
+        profile = home / "goals.md"
+        if not profile.exists():
+            atomic(profile, read_goals(GOALS_TEMPLATE).encode("utf-8"))
+        if not index:
+            set_baseline(home, index)
+        atomic(dashboard, html)
+        return dashboard
+
+
+def window(index, now, baseline=None):
+    # Learning notes, Agent experiments and partial reviews never move the review cursor.
+    end = now.isoformat(timespec="seconds")
+    for row in reversed(index.values()):
+        if row.get("type", "review") == "review" and not row.get("partial"):
+            return (baseline if baseline and instant(baseline) > instant(row["at"]) else row["at"]), end
+    if baseline:
+        return baseline, end
+    start = datetime.combine(now.date(), datetime.min.time()).astimezone()
+    for row in index.values():
+        if row.get("type", "review") == "review":
+            start = min(start, instant(row["start"]).astimezone())
+    return start.isoformat(timespec="seconds"), end
+
+
+def report(home, index, log, dashboard):
+    size = log.stat().st_size if log.exists() else 0
+    view = dashboard.stat().st_size if dashboard.exists() else 0
+    counts = Counter()
+    by_kind = {kind: Counter() for kind in ITEMS}
+    for entry in current(index).values():
+        for kind, state in entry.items():
+            counts[state] += 1
+            by_kind[kind][state] += 1
+    baseline = read_baseline(home / "baseline.txt")
+    start, now = window(index, datetime.now().astimezone(), baseline)
+    print(json.dumps({"home": str(home), "goals": (home / "goals.md").is_file(),
+                      "count": len(index), "last": index[next(reversed(index))]["at"] if index else None,
+                      "baseline": baseline, "start": start, "now": now,
+                      "states": counts, "states_by_kind": by_kind,
+                      "log_bytes": size, "log_limit": LOG_LIMIT,
+                      "view_bytes": view, "view_limit": VIEW_LIMIT,
+                      "warning": "接近上限，请规划归档" if size >= .8 * LOG_LIMIT or view >= .8 * VIEW_LIMIT else "",
+                      "latest": [{"id": ref, "title": index[ref]["title"], "scope": index[ref]["scope"]}
+                                 for ref in list(index)[-2:]]},
+                     ensure_ascii=False, indent=2))
+
+
+def words(value):
+    if isinstance(value, str):
+        yield value
+    else:
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from words(item)
+
+
+def matching_items(index, query, recall, purpose):
+    latest = latest_feedback(index)
+    for ref, row in reversed(index.items()):
+        tags = row.get("tags", [])
+        common = (ref, row["scope"], row["title"], *tags)
+        for kind, field in ITEMS.items():
+            if field not in row:
+                continue
+            evidence_ref, update = latest.get((ref, kind), (None, {}))
+            status = update.get("status", STATES[kind][0])
+            if recall:
+                if purpose == "learn" and kind != "practice":
+                    continue
+                if kind != "practice" and not (kind == "agent" and status in ("已采纳", "有效")):
+                    continue
+            elif status in ("已验证", "有效", "无效", "已拒绝"):
+                continue
+            detail = row[field]
+            if query and not any(query in word.casefold() for word in (*common, *words(detail))):
+                continue
+            yield dict(ref=ref, kind=kind, status=status, scope=row["scope"], tags=tags,
+                       detail=detail, evidence=update.get("evidence"), evidence_ref=evidence_ref)
+
+
+def search(index, query, recall, purpose=None):
+    query = query.strip().casefold()
+    if recall:
+        require(query, "请提供要回顾的关键词")
+    matches = matching_items(index, query, recall, purpose)
+    if purpose == "work":
+        # Newer practice notes must not displace tested strategies for the same topic.
+        rank = {"有效": 0, "已采纳": 1, "已验证": 2}
+        matches = nsmallest(3, matches, key=lambda hit: rank.get(hit["status"], 3))
+    for hit in islice(matches, 3 if recall else 6):
+        print(json.dumps(hit, ensure_ascii=False))
+
+
+def run():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--home", type=Path, default=HOME, help="仓库外的私人目录")
+    sub = cli.add_subparsers(dest="action", required=True)
+    for verb in ("status", "render", "demo"):
+        sub.add_parser(verb)
+    sub.add_parser("init", help="保留已有记录和目标，补齐私人档案并生成看板")
+    goals = sub.add_parser("goals", help="查看、导入或导出私人目标").add_subparsers(dest="command")
+    goals.add_parser("show").add_argument("topic", nargs="?", help="仅显示主题相关段落")
+    for verb in ("export", "import"):
+        goals.add_parser(verb).add_argument("file", type=Path, help="单份 Markdown 文件")
+    sub.add_parser("baseline", help="空库首次设置复盘起点为当前时间")
+    sub.add_parser("pending").add_argument("query", nargs="?", default="", help="范围、标题、标签、知识点或记录编号")
+    recall = sub.add_parser("recall", help="按关键词回顾知识或已采纳、有效的 Agent 策略")
+    recall.add_argument("query")
+    recall.add_argument("--for", dest="purpose", choices=("work", "learn"), help="工作优先看策略，学习只看知识")
+    sub.add_parser("add").add_argument("input", help="单条 UTF-8 JSON 文件，或 - 从标准输入读取")
+    opts = cli.parse_args()
+    home = private_home(opts.home)
+    log = home / "reviews.jsonl"
+    dashboard = home / "dashboard.html"
+    profile = home / "goals.md"
+    if opts.action == "init":
+        dashboard = init(home)
+        print(profile)
+        print(dashboard)
+        return
+    if opts.action == "goals" and opts.command in (None, "show"):
+        show_goals(profile, getattr(opts, "topic", None))
+        return
+    if opts.action in ("pending", "recall"):
+        search(read_log(log), opts.query, opts.action == "recall", getattr(opts, "purpose", None))
+        return
+    if opts.action == "status":
+        report(home, read_log(log), log, dashboard)
+        return
+    if opts.action == "demo":
+        home.mkdir(parents=True, exist_ok=True)
+        example = ROOT / "examples" / "demo.jsonl"
+        dest = home / "demo.html"
+        atomic(dest, page(read_log(example), example.stat().st_size, True))
+        print(dest)
+        return
+    with locked(home):
+        if opts.action == "goals":
+            transfer_goals(profile, opts.command, opts.file)
+            return
+        index = read_log(log)
+        if opts.action == "baseline":
+            print(set_baseline(home, index))
+            return
+        if opts.action == "add":
+            if opts.input == "-":
+                raw = sys.stdin.buffer.read(ENTRY_LIMIT + 1)
+            else:
+                with Path(opts.input).open("rb") as stream:
+                    raw = stream.read(ENTRY_LIMIT + 1)
+            require(len(raw) <= ENTRY_LIMIT, "输入超出 12 KiB")
+            entry = json.loads(raw.decode("utf-8-sig"))
+            validate(entry, index)
+            require(instant(entry["at"]) <= datetime.now(timezone.utc), "截止时间不能在未来")
+            require(len(encode(entry)) + 1 <= ENTRY_LIMIT, "编码后的记录超过 12 KiB")
+            index[key(entry)] = entry
+        content = b"".join(encode(r) + b"\n" for r in index.values())
+        require(len(content) <= LOG_LIMIT, "日志将超过 4 MiB，已停止写入并保留历史")
+        html = page(index, len(content), False)
+        if opts.action == "add":
+            atomic(log, content)
+            print("已保存", key(entry))
+        try:
+            atomic(dashboard, html)
+        except OSError as exc:
+            raise OSError("看板刷新失败，请用 status 核对日志后运行 render") from exc
+        print(dashboard)
+        if len(content) >= LOG_LIMIT * .8 or len(html) >= VIEW_LIMIT * .8:
+            print("接近容量上限，请规划归档")
+
+
+if __name__ == "__main__":
+    try:
+        run()
+    except (ValueError, OSError) as error:
+        sys.exit(str(error))
