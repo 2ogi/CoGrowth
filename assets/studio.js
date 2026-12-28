@@ -63,7 +63,7 @@ function paintStudio(){
        '<button class="line" data-command="review">'+mark('review')+'<span class="grow"><h3>收工复盘</h3><small>复制指令到工作会话，按需整理新的经验。</small></span>'+icon('next')+'</button>']));
    return;
  }
- if(tab==='home'||tab==='learn'||tab==='agent')main.insertAdjacentHTML('afterbegin',bar);
+ if(tab==='home'||tab==='learn')main.insertAdjacentHTML('afterbegin',bar);
  if(tab!=='home'||term||filter)return;
  const focus=recent.find(r=>r.state.practice==='再练习')||recent.find(r=>r.state.practice==='待练习')||recent.find(r=>r.learning);
  if(focus){
@@ -235,6 +235,7 @@ function stopStudio(){
      clearInterval(syncTimer);
      document.removeEventListener('visibilitychange',checkRecords);
      window.removeEventListener('focus',checkRecords);
+     $('coachDialog').remove();
      document.querySelector('.shell').innerHTML='<main><h1>工作台已停止</h1><p class="lead">可以关闭本页了。重新启动本机服务即可继续学习。</p></main>';
    });
 }

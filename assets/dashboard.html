@@ -18,7 +18,7 @@ small,.small,time{color:var(--muted);font-size:13px;font-weight:400}.icon{width:
 .textlink .icon{width:15px}.textlink:hover{text-decoration:underline;text-underline-offset:4px}
 .action{background:#191b26;color:white;font-size:13px;font-weight:550;padding:9px 16px;border-radius:8px;justify-content:center;flex-shrink:0}
 .action:hover{background:#333749;color:white;transform:translateY(-1px)}
-.shell{min-height:100vh}
+.shell{min-height:100vh;container-type:inline-size}
 aside{background:white;border-bottom:1px solid var(--line)}
 .barInner,main{width:min(90%,1250px);margin:auto}
 .barInner{height:74px;display:flex;align-items:center;gap:clamp(35px,5vw,85px)}
@@ -79,6 +79,41 @@ button.pill:hover,.pill.selected{background:#e2e4ff;color:#3e43c4}
 .note h2{margin:8px 0}.note p,.bodyText{font-size:15px;color:#484e62;line-height:1.85}
 .note .textlink{margin-top:auto;padding-top:2px}.note .mini{padding:14px 16px;background:#f6f7fb;border-radius:9px;font-size:14px}
 .note .mini b{color:var(--primary);display:block;margin-bottom:4px}
+.agentBar{margin:0 0 22px;gap:12px}
+.agentBar .segment button{padding:6px 15px;font-size:14px}
+.projectCard{display:flex;flex-direction:column;gap:18px;padding:22px 24px}
+.projectCard:only-child{grid-column:1/-1}
+.projectHead{gap:12px;align-items:flex-start}
+.projectHead h2{font-size:18px;line-height:1.35}
+.projectHead small{font-size:12px;display:block;margin-top:3px}
+.projectHead .mark{height:42px;flex-basis:42px;border-radius:12px}
+.projectHead .mark .icon{height:21px;width:21px}
+.projectCard:nth-child(3n+2) .mark{background:#e4f4f2;color:#267b73}
+.projectCard:nth-child(3n+3) .mark{background:#f1edfc;color:#835dba}
+.projectCard .flag{font-size:12px;background:var(--soft);color:var(--muted);padding:3px 8px;white-space:nowrap;border-radius:6px}
+.workItem{display:block;width:100%;position:relative;padding-left:22px}
+.workItem+.workItem{margin-top:15px}
+.workItem:before,.workItem:not(:last-child):after{content:"";position:absolute;left:2px;top:7px;width:6px;height:6px;border-radius:50%;background:#aeb4cb}
+.workItem:first-child:before{background:#6268e0;box-shadow:0 0 0 4px #f0efff}
+.workItem:not(:last-child):after{top:20px;bottom:-15px;left:4px;background:var(--line);width:1px;height:auto}
+.workItem time{font-size:12px;display:flex;align-items:center;gap:6px}
+.workItem .icon{width:13px;height:13px}
+.workItem span{display:block;color:#40465e;line-height:1.75;font-size:14px;margin-top:4px}
+.workItem:hover :is(time,span){color:var(--primary)}
+.projectActions{margin-top:auto;border-top:1px solid #edeef4;padding-top:14px}
+.projectActions button:last-child{margin-left:auto}
+.projectLead{color:var(--muted);margin:0 0 14px;font-size:13px;gap:4px 16px}
+.projectLead b{color:var(--ink);font-weight:600}
+.projectStart{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:8%;background:linear-gradient(115deg,#f1f2ff,#f8f9ff);border:1px solid #e4e6f8;border-radius:16px;padding:clamp(24px,4cqw,52px)}
+.projectStart h2{font-size:23px;margin:9px 0 12px}
+.projectStart p{font-size:14px;line-height:1.9;color:#555c77}
+.projectStart .action{margin-top:21px}
+.projectExample{padding:22px;border-radius:14px;background:white;box-shadow:0 14px 36px #3235620d}
+.projectExample div+div{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.projectExample b{font-size:14px;gap:8px}
+.projectExample p{font-size:13px;margin:4px 0 0 26px}
+.projectExample .icon{color:var(--primary)}
+@container (max-width:740px){.projectStart{grid-template-columns:1fr;gap:22px;padding:20px}.agentBar .segment button{padding:6px 9px;font-size:13px}.projectCard{padding:18px}.projectExample{padding:15px}.projectLead small{display:none}}
 .flow{display:flex;align-items:stretch;gap:12px;margin:20px 0 10px}
 .step{position:relative;flex:1;background:#f3f4fb;color:#292e50;padding:18px;border-radius:9px;font-weight:550;font-size:16px;display:flex;flex-direction:column;justify-content:center}
 .step:last-child{background:#21243f;color:white}.step small{color:inherit;opacity:.72;font-size:12px;display:block;margin-bottom:5px}
@@ -102,7 +137,7 @@ dialog[open]{animation:appear .2s}.close{padding:4px;color:var(--muted)}
 .note .flow{gap:4px;margin:0}.note .step{font-size:13px;padding:11px}.note .step small{font-size:11px}
 .note .metrics{gap:12px;margin:0}.note .metricTitle{font-size:13px}.note .measure{grid-template-columns:30px 1fr 50px;font-size:12px}.note .measure i{height:7px}
 .note .small{font-size:12px}.note .mini{margin-top:auto}.note .textlink{margin:0}.statuses .step:last-child{background:#eeefff;color:#444baa}
-@media(min-width:741px) and (max-width:1070px){.note .flow{display:grid;grid-template-columns:1fr 1fr}.note .flow .icon{display:none}}
+@container(min-width:741px) and (max-width:1070px){.note .flow{display:grid;grid-template-columns:1fr 1fr}.note .flow .icon{display:none}}
 .band{display:grid;align-items:center;grid-template-columns:66px 1fr 54px;gap:13px;margin:13px 0}
 .band i{height:15px;background:var(--indigo)}
 ul{padding-left:20px;margin:10px 0}li{margin:8px 0}li::marker{color:var(--indigo)}
@@ -113,37 +148,14 @@ footer{padding-top:27px;color:var(--muted);font-size:12px}
 .tagLine small{font-size:11px;color:#838798}.tagLine.selected,.tagLine:hover{background:#ebeefa;color:#4750c4}
 @keyframes appear{from{transform:translateY(4px);opacity:.2}}
 @keyframes stretch{from{transform:scaleX(0)}}.measure i,.band i{transform-origin:left}
-@media(max-width:1100px){.barInner,main{width:94%}.barInner{gap:28px}nav{gap:18px}.panel{padding:21px}.heroText{width:61%}.cover{right:-4%}.progress{grid-template-columns:82px minmax(0,1fr) 15px;gap:12px}.grid{grid-template-columns:1.6fr 1fr}.grid>.panel{padding:0 22px}}
-@media(max-width:910px){.barInner{flex-wrap:wrap;gap:0;height:auto;padding-top:14px}.brand{font-size:21px}.brand svg{width:29px;height:29px}nav{order:3;display:flex;gap:24px;width:100%;height:50px;overflow:auto;scrollbar-width:none}.navitem{font-size:13px}.navitem.selected:after{bottom:0}.grid{grid-template-columns:1.2fr 1fr}.progress{grid-template-columns:70px minmax(0,1fr) 13px}.grid>.panel{padding:0 16px}.legend{gap:11px}main{padding-top:24px}.hero h2{font-size:24px}.barInner,main{width:92%}.heroText{width:60%}.hero{min-height:240px}}
-@media(max-width:740px){.grid,.library,.detailsGrid{grid-template-columns:1fr}.grid{margin:16px 0;padding:19px 0}.grid>.panel+.panel{border-left:0;border-top:1px solid var(--line);margin-top:14px;padding-top:17px}.heroText{padding:23px 22px 0;width:100%}.hero h2,.hero p{max-width:none}.hero p{-webkit-line-clamp:3}.hero{flex-direction:column;align-items:stretch}.cover{position:relative;order:2;width:100%;right:0;height:170px;margin-top:-3px;mask-image:linear-gradient(to bottom,transparent,#000 13%)}.cover canvas{width:100%;left:50%;max-height:100%}.hero .action{margin-top:14px}.hero h2{font-size:21px;margin:12px 0 8px}.navitem{font-size:13px;gap:5px}nav{gap:18px}.navitem small{display:none}h1{font-size:23px}header{flex-wrap:wrap;margin-bottom:17px;gap:13px!important}.searchTools{width:100%;gap:7px}.search{width:auto;flex:1;padding:8px 10px;gap:6px}.search input{font-size:13px}.tools .action{padding:9px 12px;font-size:13px;gap:5px}.tools .icon{width:16px}#mobileTag{max-width:120px}.progress{grid-template-columns:68px 1fr 18px;gap:14px;padding:12px 0}.line{padding:14px;gap:10px}.line h3{font-size:14px}.line>.icon{display:none}.line small{font-size:12px}.mark{flex-basis:34px;height:34px}.banner{padding:19px}.flow{flex-direction:column;gap:4px}.flow>.icon{transform:rotate(90deg)}.step{flex-direction:row;align-items:center;justify-content:start;padding:9px 14px;gap:12px;font-size:14px}.step small{margin-bottom:0}.panel h2{font-size:17px}.lab .between{align-items:start;flex-wrap:wrap}.tagLine{font-size:13px}footer{flex-direction:column;align-items:start!important}.chart>svg{margin:9px 0}.tagLine{padding:2px 6px}}
+@container(max-width:1100px){.barInner,main{width:94%}.barInner{gap:28px}nav{gap:18px}.panel{padding:21px}.heroText{width:61%}.cover{right:-4%}.progress{grid-template-columns:82px minmax(0,1fr) 15px;gap:12px}.grid{grid-template-columns:1.6fr 1fr}.grid>.panel{padding:0 22px}}
+@container(max-width:910px){.barInner{flex-wrap:wrap;gap:0;height:auto;padding-top:14px}.brand{font-size:21px}.brand svg{width:29px;height:29px}nav{order:3;display:flex;gap:24px;width:100%;height:50px;overflow:auto;scrollbar-width:none}.navitem{font-size:13px}.navitem.selected:after{bottom:0}.grid{grid-template-columns:1.2fr 1fr}.progress{grid-template-columns:70px minmax(0,1fr) 13px}.grid>.panel{padding:0 16px}.legend{gap:11px}main{padding-top:24px}.hero h2{font-size:24px}.barInner,main{width:92%}.heroText{width:60%}.hero{min-height:240px}}
+@container(max-width:740px){.grid,.library,.detailsGrid{grid-template-columns:1fr}.grid{margin:16px 0;padding:19px 0}.grid>.panel+.panel{border-left:0;border-top:1px solid var(--line);margin-top:14px;padding-top:17px}.heroText{padding:23px 22px 0;width:100%}.hero h2,.hero p{max-width:none}.hero p{-webkit-line-clamp:3}.hero{flex-direction:column;align-items:stretch}.cover{position:relative;order:2;width:100%;right:0;height:170px;margin-top:-3px;mask-image:linear-gradient(to bottom,transparent,#000 13%)}.cover canvas{width:100%;left:50%;max-height:100%}.hero .action{margin-top:14px}.hero h2{font-size:21px;margin:12px 0 8px}.navitem{font-size:13px;gap:5px}nav{gap:18px}.navitem small{display:none}h1{font-size:23px}header{flex-wrap:wrap;margin-bottom:17px;gap:13px!important}.searchTools{width:100%;gap:7px}.search{width:auto;flex:1;padding:8px 10px;gap:6px}.search input{font-size:13px}.tools .action{padding:9px 12px;font-size:13px;gap:5px}.tools .icon{width:16px}#mobileTag{max-width:120px}.progress{grid-template-columns:68px 1fr 18px;gap:14px;padding:12px 0}.line{padding:14px;gap:10px}.line h3{font-size:14px}.line>.icon{display:none}.line small{font-size:12px}.mark{flex-basis:34px;height:34px}.banner{padding:19px}.flow{flex-direction:column;gap:4px}.flow>.icon{transform:rotate(90deg)}.step{flex-direction:row;align-items:center;justify-content:start;padding:9px 14px;gap:12px;font-size:14px}.step small{margin-bottom:0}.panel h2{font-size:17px}.lab .between{align-items:start;flex-wrap:wrap}.tagLine{font-size:13px}footer{flex-direction:column;align-items:start!important}.chart>svg{margin:9px 0}.tagLine{padding:2px 6px}}
 button:disabled,button:disabled:hover{opacity:.55;cursor:default;transform:none}
-#coachOpen{white-space:nowrap;gap:6px;font-size:14px}
-#coachDialog{width:min(650px,95vw);padding:0;border:1px solid var(--line);border-radius:18px;background:white}
-#coachDialog[open]{display:flex;flex-direction:column;max-height:min(86dvh,820px);overflow:hidden}
-.coachTop,.coachBottom{padding:20px 24px;flex-shrink:0}
-.coachTop{border-bottom:1px solid var(--line)}
-.coachBottom{border-top:1px solid var(--line);background:#fafbfe}
-.coachBody{min-height:135px;overflow:auto;overscroll-behavior:contain;padding:22px 24px;position:relative}
-.coachNotice{margin:10px 0 0;font-size:13px;color:#63697b}
-#coachDialog textarea{resize:vertical;max-height:24vh;display:block;margin:0 0 10px;padding:12px}
-#coachDialog textarea:focus{outline-color:var(--primary)}
-#coachDialog #goals{min-height:22vh;max-height:38vh;margin-top:8px}
-.utterance{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;font-size:15px}
-.utterance.question{margin:0 0 20px auto;background:#eef0ff;color:#333d80;max-width:92%;width:fit-content;padding:11px 15px;border-radius:14px 14px 3px 14px}
-.utterance.answer{margin:5px 0 22px}
-#coachStatus,#goalStatus{font-size:13px;color:var(--muted)}
-#coachStatus.error,#goalStatus.error{color:#aa362e}
-#editGoals[aria-expanded=true]{background:#e8eaff;padding:5px 9px;border-radius:8px}
-.chatIntro h3{margin-bottom:5px;font-weight:600}
 .prompt [data-ask]{margin-top:8px}
 .entryActions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .entryActions .action{padding:7px 13px}
 .entryActions .textlink{margin:0}
-[data-prepare-draft]{margin:-10px 0 24px;padding:7px 12px;border-radius:8px;background:#eef0ff}
-[data-prepare-draft]:hover{background:#e2e4ff}
-@media(min-width:911px) and (max-width:1150px){body:has(#coachOpen) nav{gap:13px}body:has(#coachOpen) .barInner{gap:20px}body:has(#coachOpen) .tools{gap:12px}body:has(#coachOpen) .navitem{font-size:13px}}
-@media(max-width:740px){.coachTop,.coachBody,.coachBottom{padding:14px 16px}.tools{gap:10px}#coachDialog[open]{max-height:94dvh}.coachNotice{font-size:12px}#coachOpen{font-size:13px}#coachOpen .icon{display:none}.coachBottom small{font-size:12px}}
-@media(max-width:390px){body:has(#coachOpen) .brand{font-size:18px;gap:4px}body:has(#coachOpen) .tools .action{padding:8px}body:has(#coachOpen) .tools .icon{display:none}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 <div class="shell">
@@ -170,6 +182,7 @@ const session=!demo && location.protocol==='http:' && location.hostname==='127.0
   document.querySelector('meta[name="cogrowth-session"]')?.content;
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
 const paths={
+ dock:'M3 4h18v16H3zM14 4v16M7 9l3 3-3 3',
  home:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
  learn:'M3 5q5-2 9 1q4-3 9-1v14q-5-2-9 1q-4-3-9-1zM12 6v14',
  agent:'M5 7h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2V9q0-2 2-2M12 7V3M11 3h2M8 12v2M16 12v2M10 17h4M1 12v3M23 12v3',
@@ -233,6 +246,7 @@ function drawOrbit(){
 }
 const tabs={home:'成长总览',learn:'个人学习',agent:'Agent 进化',review:'工作复盘',pending:'待验证'};
 const names={practice:'个人练习',agent:'Agent 策略',change:'项目改进'};
+const projectLabel=name=>name??'未归类';
 function indexes(rows){
  const strategyEvidence=new Map(),evidenceText=new Map();
  for(const r of rows)for(const f of r.followups||[]){
@@ -245,7 +259,7 @@ function indexes(rows){
  const tags=[...distinct].sort((a,b)=>b[1]-a[1]);
  const searchText=new Map(rows.map(r=>{
    const l=r.learning;
-   const fields=[r.title,r.scope,...(r.tags||[]),...r.results,l?.topic,l?.insight,l?.question,l?.practice,
+   const fields=[r.title,r.scope,...(r.result_projects||[]).map(projectLabel),...(r.tags||[]),...r.results,l?.topic,l?.insight,l?.question,l?.practice,
      ...Object.values(l?.extension||{}),...(l?.diagram?.steps||[]),l?.diagram?.caption,
      ...Object.values(r.agent||{}),...Object.values(r.change||{}),...(r.metrics||[]).map(m=>m.label),
      ...(r.followups||[]).map(f=>f.evidence),...(evidenceText.get(r.id)||[])];
@@ -261,6 +275,8 @@ const done=['已验证','有效','无效','已拒绝'];
 const pending=list=>list.flatMap(r=>Object.entries(r.state).filter(([,s])=>!done.includes(s)).map(([k,s])=>({r,k,s})));
 const size=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KiB':(n/1048576).toFixed(2)+' MiB';
 let tab='home',active=null,filter='',term='',kind='all',count=12,allTags=false,trendMode='items',mix='raw';
+let agentView='projects',shownProjects=[];
+const expandedProjects=new Set();
 const visible=()=>recent.filter(r=>(!filter||r.tags?.includes(filter))&&(!term||searchText.get(r.id).includes(term)));
 const styleOf=k=>k==='practice'?'learn':k==='rsi'?'agent':k;
 const mark=k=>'<span class="mark '+styleOf(k)+'">'+icon(styleOf(k))+'</span>';
@@ -278,7 +294,9 @@ function top(list){
  $('nav').innerHTML=Object.entries(tabs).map(([v,label])=>'<button class="navitem '+(tab===v?'selected':'')+'" aria-pressed="'+(v===tab)+'" data-nav="'+v+'">'+label+(v==='pending'&&todo?'<small>'+todo+'</small>':'')+'</button>').join('');
  $('tags').innerHTML=tags.length?tags.slice(0,allTags?tags.length:6).map(([t,n])=>'<button class="tagLine between '+(filter===t?'selected':'')+'" data-tag="'+esc(t)+'"><span><span class="hash">#</span>　'+esc(t)+'</span><small>'+n+'</small></button>').join('')+(tags.length>6?'<button class="textlink" style="padding:9px" id="moreTags">'+(allTags?'收起标签':'全部标签 · '+tags.length)+icon('next')+'</button>':''):'';
  $('mobileTag').hidden=!tags.length;$('mobileTag').value=filter;
- $('filters').innerHTML=(filter?'<button class="pill selected" data-tag=""># '+esc(filter)+icon('close')+'</button>':'')+((filter||term)?'<small>匹配 '+list.length+' 条记录</small><button class="textlink" id="clear">清除筛选</button>':'');
+ const matches=tab==='agent'&&agentView==='projects'?'':'<small>匹配 '+list.length+' 条记录</small>';
+ $('filters').innerHTML=(filter?'<button class="pill selected" data-tag=""># '+esc(filter)+icon('close')+'</button>':'')+((filter||term)?matches+'<button class="textlink" id="clear">清除筛选</button>':'');
+ $('query').placeholder=tab==='agent'&&agentView==='projects'?'搜索项目、结果或标签':'搜索知识、项目或标签';
 }
 function hero(r){
  const x=r?.learning;
@@ -292,7 +310,7 @@ const ring=(v,total,color)=>{
 function progress(list){
  const part=(k,goal,color,t,label,nav)=>{
    const items=list.filter(r=>r.state[k]),ok=items.filter(r=>r.state[k]===goal).length;
-   return '<button class="progress" data-nav="'+nav+'">'+ring(ok,items.length,color)+'<div><h3>'+t+'</h3><p>'+ok+' / '+items.length+' '+label+'</p></div>'+icon('next')+'</button>';
+   return '<button class="progress" data-nav="'+nav+'"'+(k==='agent'?' data-agent-view="strategies"':'')+'>'+ring(ok,items.length,color)+'<div><h3>'+t+'</h3><p>'+ok+' / '+items.length+' '+label+'</p></div>'+icon('next')+'</button>';
  };
  return '<section class="panel"><div class="between"><h2>验证进度</h2>'+jump('去跟进','pending')+'</div>'+part('practice','已验证','#535bea','个人练习','项已验证','learn')+part('agent','有效','#ac8cdb','Agent 策略','项已证实有效','agent')+'</section>';
 }
@@ -357,6 +375,63 @@ function reviewList(list){
  if(!list.length)return '<p class="lead">此范围内还没有工作复盘。</p>';
  return resultList(list.map(r=>'<button class="line" data-ref="'+r.id+'">'+mark('review')+'<span class="grow"><h3>'+esc(r.title)+'</h3><small>'+time(r)+'　·　'+esc(r.scope)+'　'+esc((r.tags||[]).map(t=>'#'+t).join('　'))+'</small></span>'+(r.metrics?.length?'<span class="pill">数据对比</span>':'')+icon('next')+'</button>'));
 }
+function projectGroups(list){
+ const groups=new Map();
+ const reviews=list.filter(r=>(r.type||'review')==='review');
+ // A project name takes precedence over a shared tag on a multi-project review.
+ const byName=term&&reviews.some(r=>(r.result_projects||[r.scope]).some(name=>projectLabel(name).toLowerCase()===term));
+ for(const r of reviews){
+   const tagMatch=term&&r.tags?.some(t=>t.toLowerCase().includes(term));
+   r.results.forEach((text,i)=>{
+     // Keep original scopes distinct from confirmed projects, even if they share a name.
+     const legacy=!r.result_projects,name=legacy?r.scope:r.result_projects[i];
+     const label=projectLabel(name),key=legacy?'scope:'+name:name===null?'unknown':'project:'+name;
+     const match=byName?label.toLowerCase()===term:
+       !term||tagMatch||label.toLowerCase().includes(term)||text.toLowerCase().includes(term);
+     if(!match)return;
+     if(!groups.has(key))groups.set(key,{key,label,legacy,confirmed:!legacy&&name!==null,items:[]});
+     groups.get(key).items.push({r,text,i});
+   });
+ }
+ return [...groups.values()].sort((a,b)=>Number(b.confirmed)-Number(a.confirmed));
+}
+function projectCard(group,index){
+ const {key,label,legacy,confirmed,items}=group,expanded=expandedProjects.has(key);
+ const reviews=new Set(items.map(item=>item.r.id)).size;
+ const flag=legacy?'<span class="flag">原范围</span>':'';
+ const work=(expanded?items:items.slice(0,3)).map(({r,text,i})=>
+   '<button class="workItem" data-ref="'+r.id+'" data-result="'+i+'" title="查看原始复盘"><time>'+time(r)+(r.partial?' · 局部':'')+icon('next')+'</time><span>'+esc(text)+'</span></button>').join('');
+ const moreItems=items.length>3?'<button class="textlink" data-expand-project="'+index+'" aria-expanded="'+expanded+'">'+(expanded?'收起':'展开其余 '+(items.length-3)+' 项')+'</button>':'';
+ const ask=session&&confirmed?'<button class="textlink" data-project-ask="'+index+'" title="把最近三项结果带入提问，确认后发送">'+icon('sparkle')+'追问 Codex</button>':'';
+ return '<section class="panel projectCard" data-card="'+esc(key)+'"><div class="flex projectHead"><span class="mark">'+icon('change')+'</span><div class="grow"><h2>'+esc(label)+'</h2><small>'+items.length+' 项结果　·　'+reviews+' 次复盘</small></div>'+flag+'</div><div>'+work+'</div>'+
+   (ask||moreItems?'<div class="flex wrap projectActions">'+moreItems+ask+'</div>':'')+'</section>';
+}
+function projects(list){
+ const groups=projectGroups(list);
+ shownProjects=groups.slice(0,count);
+ if(!groups.length){
+   if(term||filter)return '<div class="empty panel"><p>没有匹配的项目结果。</p></div>';
+   return '<section class="projectStart"><div><span class="kicker flex">'+icon('change')+'项目进展</span><h2>这次做了哪些改动？</h2>'+
+     '<p>在工作会话里说「收工复盘」。保存后，这里会按项目汇总做过的事和验证结果，点击每项可以回看原始复盘。</p>'+
+     '<button class="action" data-command="review">获取复盘指令'+icon('arrow')+'</button></div>'+
+     '<div class="projectExample"><small>虚构示例</small><div><b class="flex">'+icon('change')+'知识检索</b><p>补齐引用的版本信息，20 道题都能定位到原文。</p></div>'+
+     '<div><b class="flex">'+icon('change')+'任务中心</b><p>修复超时重试导致的重复提交，复测只生成一条记录。</p></div></div></section>';
+ }
+ const named=groups.filter(g=>g.confirmed);
+ const total=named.reduce((n,g)=>n+g.items.length,0);
+ const extra=groups.length-named.length;
+ const summary=named.length?'<span><b>'+named.length+'</b> 个项目　·　<b>'+total+'</b> 项结果</span>':'';
+ return '<div class="projectLead between wrap"><div class="flex wrap">'+summary+(extra?'<span>'+extra+' 组未指定项目</span>':'')+'</div><small>最近更新优先</small></div>'+
+   '<div class="library">'+shownProjects.map(projectCard).join('')+'</div>'+more(groups.length);
+}
+function agentPage(list){
+ const isProjects=agentView==='projects';
+ const control=segment('agent-view',[['projects','项目进展'],['strategies','协作策略']],agentView);
+ const action=isProjects?'<button class="textlink" data-command="review">'+icon('review')+'收工复盘</button>':
+   '<button class="textlink" '+(session?'data-desk="strategy"':'data-command="agent"')+'>'+icon('plus')+'提出策略</button>';
+ const body=isProjects?projects(list):library(list);
+ return '<div class="between wrap agentBar">'+control+(isProjects&&!shownProjects.length?'':action)+'</div>'+body;
+}
 function library(list){
  if(tab==='pending'){
    const picks=pending(list).filter(o=>kind==='all'||o.k===kind);
@@ -415,7 +490,7 @@ function detail(r){
     const a=r[k];
      return '<section id="item-'+k+'" class="panel"><div class="between"><h2 class="flex">'+mark(k)+names[k]+'</h2>'+state(r.state[k],k)+'</div>'+fact('观察',a.observation)+fact('建议',a.action)+fact('如何验证',a.check)+'<div class="entryActions"><button class="textlink" data-command="'+k+'">跟进此项'+icon('arrow')+'</button>'+(k==='agent'?strategyButton(r.id):'')+'</div></section>';
  }).join('')+'</div>';
- h+='<section class="panel"><h2>记录依据</h2><ul>'+r.results.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul><small>'+esc(r.start)+' — '+esc(r.at)+'　·　'+r.id+'</small></section>';
+ h+='<section class="panel"><h2>记录依据</h2><ul>'+r.results.map((x,i)=>'<li id="result-'+i+'">'+(r.result_projects?'<b>'+esc(projectLabel(r.result_projects[i]))+'</b>　':'')+esc(x)+'</li>').join('')+'</ul><small>'+esc(r.start)+' — '+esc(r.at)+'　·　'+r.id+'</small></section>';
  const evidence=(a,target,label)=>'<button class="line" data-ref="'+target.id+'">'+mark(a.kind)+'<span class="grow"><small>'+label+' '+time(target)+'　·　'+names[a.kind]+'</small><h3>'+esc(a.evidence)+'</h3></span>'+state(a.status,a.kind)+icon('next')+'</button>';
  const links=(r.followups||[]).map(a=>evidence(a,refMap.get(a.ref),'回看'));
  for(const other of rows)for(const a of other.followups||[])if(a.ref===r.id)links.push(evidence(a,other,'后续'));
@@ -498,18 +573,15 @@ async function api(endpoint,body){
  return (await localRequest(endpoint,body)).data;
 }
 function installCoach(){
- $('start').insertAdjacentHTML('beforebegin','<button id="coachOpen" class="textlink">'+icon('sparkle')+'问 Codex</button>');
+ $('start').insertAdjacentHTML('beforebegin','<button id="coachOpen" class="textlink" aria-controls="coachDialog">'+icon('sparkle')+'问 Codex</button>');
  $('dialog').insertAdjacentHTML('afterend',`
   <dialog id="coachDialog" aria-labelledby="coachTitle">
-   <div class="coachTop">
-    <div class="between">
-     <h2 id="coachTitle">问 Codex</h2>
+   <div class="coachTop between">
+     <h2 class="flex" id="coachTitle">${icon('sparkle')}Codex</h2>
      <div class="flex">
       <button class="textlink" id="editGoals" aria-controls="goalEditor" aria-expanded="false">学习目标</button>
-      <button class="close" id="coachClose" aria-label="关闭对话">${icon('close')}</button>
+      <button class="close" id="coachClose" aria-label="收起 Codex" title="收起 Codex">${icon('dock')}</button>
      </div>
-    </div>
-    <p class="coachNotice">发送时，Codex 会收到当前问题、已保存的目标和最近两轮问答。对话不会自动写入成长记录。</p>
    </div>
    <div class="coachBody" id="coachBody">
     <div id="goalEditor" hidden>
@@ -519,22 +591,29 @@ function installCoach(){
     </div>
     <div id="chatPane">
      <div class="chatIntro" id="chatIntro">
-      <h3>从一个具体问题开始</h3>
-      <p class="small">例如，为什么模型的总通过率提高了，却不能说明它在难题上进步了？</p>
+      <h3>一起推敲一个问题</h3>
+      <p>写下你的判断，我来帮你检查前提。</p>
+      <button data-starter="结合我的学习目标，选一个容易忽略的前提，用一道反例题让我先判断。">${icon('search')}找一个可能的盲区${icon('arrow')}</button>
+      <button data-starter="结合我的学习目标，用一个具体例子讲一个新概念，再告诉我它会改变什么判断。">${icon('light')}用例子讲个新概念${icon('arrow')}</button>
+      <button data-starter="围绕我的学习目标，出一道可以独立完成的小练习。先等我回答，再点评。">${icon('pending')}给我一道练习题${icon('arrow')}</button>
      </div>
      <div id="messages" role="log" aria-label="本页问答"></div>
     </div>
    </div>
    <div class="coachBottom" id="chatBottom">
-    <textarea id="question" aria-label="学习问题" maxlength="3000" rows="3" placeholder="输入问题，也可以继续追问…"></textarea>
-    <div class="between">
-     <span id="coachStatus" role="status"></span>
-     <div class="flex"><button id="reloadProfile" hidden>重试</button><button class="action" id="ask">发送 ${icon('arrow')}</button></div>
+    <div class="composer">
+     <textarea id="question" aria-label="学习问题" maxlength="3000" rows="3" placeholder="输入问题，或说说你的判断…"></textarea>
+     <div class="between">
+      <span id="coachStatus" role="status"></span>
+      <div class="flex"><button id="reloadProfile" hidden>重试</button><button class="action" id="ask">发送 ${icon('arrow')}</button></div>
+     </div>
     </div>
+    <p class="coachNotice">发送时附上学习目标和最近两轮问答。对话不自动存档。</p>
    </div>
   </dialog>`);
  const panel=$('coachDialog'),question=$('question'),goals=$('goals');
- let loaded=false,available=false,busy=false;
+ const desktop=matchMedia('(min-width:960px)');
+ let docked=true,loaded=false,available=false,busy=false;
  const notice=(id,text,error=false)=>{
    $(id).textContent=text;
    $(id).classList.toggle('error',error);
@@ -599,7 +678,7 @@ function installCoach(){
      prepare.dataset.prepareDraft='';
      prepare.textContent='整理为学习卡';
      prepare.onclick=()=>{
-       panel.close();
+       if(panel.matches(':modal'))panel.close();
        openDraft(draft||{topic:[...text].slice(0,100).join(''),insight:[...answer].slice(0,400).join(''),question:'',practice:'',tags:[]});
      };
      reply.after(prepare);
@@ -607,17 +686,34 @@ function installCoach(){
      notice('coachStatus','可继续追问 · Ctrl + Enter 发送');
    }catch(error){
      prompt.remove();
+     $('chatIntro').hidden=!!$('messages').childElementCount;
      question.value=text;
      notice('coachStatus',error.message,true);
    }finally{
      busy=false;
      controls();
-     if(panel.open)question.focus();
+     if(panel.open&&panel.contains(document.activeElement))question.focus();
    }
  }
+ function syncDock(){
+   if(panel.matches(':modal'))return;
+   // Opening the persistent pane must not move keyboard focus out of the dashboard.
+   panel.open=desktop.matches&&docked;
+   if(panel.open&&!loaded&&!busy)loadProfile();
+ }
+ function collapse(){
+   if(!panel.matches(':modal'))docked=false;
+   panel.close();
+ }
  async function open(prompt,sendNow=false){
-   panel.showModal();
-   showEditor(false);
+   if(!desktop.matches||document.querySelector('#studioDialog[open]')){
+     // Keep the practice form intact beneath its own consultation.
+     if(!panel.matches(':modal')){panel.open=false;panel.showModal()}
+   }else{
+     docked=true;
+     panel.open=true;
+   }
+   showEditor(!prompt&&!$('goalEditor').hidden);
    if(!loaded&&!busy)await loadProfile();
    if(!prompt||!panel.open)return;
    if(busy){notice('coachStatus','请等当前请求完成，再重新提问。');return}
@@ -630,7 +726,26 @@ function installCoach(){
    if(sendNow&&available)await send();
  }
  $('coachOpen').onclick=()=>open();
- $('coachClose').onclick=()=>panel.close();
+ $('coachClose').onclick=collapse;
+ $('chatIntro').onclick=e=>{
+   const starter=e.target.closest('[data-starter]');
+   if(starter)open(starter.dataset.starter);
+ };
+ panel.onclose=syncDock;
+ desktop.onchange=()=>{
+   if(panel.matches(':modal')&&!$('studioDialog')?.open){
+     docked=true;
+     panel.close();
+   }
+   syncDock();
+ };
+ panel.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&!panel.matches(':modal')){
+     e.stopPropagation();
+     collapse();
+     $('coachOpen').focus({preventScroll:true});
+   }
+ });
  $('editGoals').onclick=()=>showEditor($('goalEditor').hidden);
  $('reloadProfile').onclick=loadProfile;
  $('ask').onclick=send;
@@ -660,6 +775,7 @@ function installCoach(){
    $('dialog').close();
    open(prompt,true);
  });
+ syncDock();
  return open;
 }
 const coachLauncher=session&&installCoach();
@@ -668,23 +784,25 @@ function openCoach(text=''){
 }
 function paint(){
  const list=visible();top(list);
- $('mainContent').innerHTML=active?detail(active):!rows.length?onboarding():!list.length?noMore('没有匹配的记录。'):tab==='home'?home(list):library(list);
+ $('mainContent').innerHTML=active?detail(active):tab==='agent'?agentPage(list):!rows.length?onboarding():!list.length?noMore('没有匹配的记录。'):tab==='home'?home(list):library(list);
  drawOrbit();
  if(session && typeof paintStudio==='function')paintStudio();
 }
 function move(v){
  active=null;tab=v;kind='all';count=12;
+ agentView='projects';
+ expandedProjects.clear();
 }
 function jumpToTop(){
  paint();window.scrollTo(0,0);
 }
 let origin=null;
 function openDetail(button){
- const {ref,focus}=button.dataset;
+ const {ref,focus,result}=button.dataset;
  if(!active)origin={top:window.scrollY,trigger:[...$('mainContent').querySelectorAll('[data-ref]')].indexOf(button)};
  active=refMap.get(ref);
  paint();
- const item=focus&&$('item-'+focus);
+ const item=result!==undefined?$('result-'+result):focus&&$('item-'+focus);
  if(!item){window.scrollTo(0,0);$('back').focus({preventScroll:true});return}
  if(focus==='practice')item.open=true;
  item.classList.add('focusItem');
@@ -702,6 +820,7 @@ function returnToList(){
 function applyFilters(){
  active=null;
  count=12;
+ expandedProjects.clear();
  jumpToTop();
 }
 function reset(){
@@ -782,8 +901,26 @@ document.addEventListener('click',e=>{
  if(b.id==='moreRows'){count+=12;paint();return}
  if(d.trend){trendMode=d.trend;paint();return}
  if(d.mix){mix=d.mix;paint();return}
+ if(d.expandProject){
+   const group=shownProjects[d.expandProject],key=group.key;
+   if(expandedProjects.has(key))expandedProjects.delete(key);
+   else expandedProjects.add(key);
+   const card=b.closest('.projectCard');
+   card.outerHTML=projectCard(group,d.expandProject);
+   const next=document.querySelector('[data-expand-project="'+d.expandProject+'"]');
+   next.focus({preventScroll:true});
+   if(!expandedProjects.has(key))next.closest('.projectCard').scrollIntoView({block:'nearest'});
+   return;
+ }
+ if(d.projectAsk){
+   const group=shownProjects[d.projectAsk];
+   const context=group.items.slice(0,3).map(({r,text})=>time(r)+'　'+text).join('\n');
+   openCoach('根据「'+group.label+'」的以下工作结果，总结做了哪些改动、还有什么没验证。再挑一个可能被忽略的前提，让我先判断。\n'+context);
+   return;
+ }
  if('tag' in d){filter=filter===d.tag?'':d.tag;applyFilters();return}
- else if(d.nav)move(d.nav);
+ else if(d.nav){move(d.nav);if(d.agentView)agentView=d.agentView}
+ else if(d.agentView){agentView=d.agentView;kind='all';count=12}
  else if(d.kind){kind=d.kind;count=12}
  else if(d.ref){openDetail(b);return}
  else if(b.id==='back'){returnToList();return}
@@ -801,7 +938,7 @@ function tip(e){
 }
 document.addEventListener('pointerover',tip);
 document.addEventListener('focusin',tip);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active&&!document.querySelector('dialog[open]'))returnToList()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&active&&!document.querySelector('dialog:modal'))returnToList()});
 /*STUDIO*/
 paint();
 })();

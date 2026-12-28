@@ -73,6 +73,18 @@ def unique_tags(tags):
     return list(unique.values())
 
 
+def project_alias(value):
+    if value is None:
+        return None
+    require(isinstance(value, str), "项目别名须为文本或 null")
+    name = value.strip()
+    short(name, 48)
+    require(name.isprintable() and not re.search(
+        r"(?i)[/\\@]|\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:password|api[_-]?key|token|secret|密码|密钥)\s*[:=]", name
+    ), "请使用脱敏的项目别名，无法归类时填 null")
+    return name
+
+
 def validate_metrics(metrics):
     require(isinstance(metrics, list) and len(metrics) <= 3, "每条记录最多 3 项指标")
     for metric in metrics:
@@ -102,7 +114,7 @@ def web_id(value):
 
 
 def validate(row, index, *, stored=False):
-    optional = ("type", "learning", "change", "agent", "followups", "partial", "tags", "metrics")
+    optional = ("type", "learning", "change", "agent", "followups", "partial", "tags", "metrics", "result_projects")
     fields(row, ("start", "at", "scope", "title", "results"),
            optional + ("request_id",) if stored else optional)
     if "request_id" in row:
@@ -110,6 +122,16 @@ def validate(row, index, *, stored=False):
         require(row.get("type") in ("learn", "agent"), "网页记录须为 learn 或 agent")
     require(row.get("type", "review") in ("review", "learn", "agent"), "type 须为 review、learn 或 agent")
     require(type(row.get("partial", False)) is bool, "partial 必须为布尔值")
+    results = row["results"]
+    require(isinstance(results, list) and 1 <= len(results) <= 6, "请提供 1 至 6 项有依据的结果")
+    for result in results:
+        short(result)
+    if "result_projects" in row:
+        projects = row["result_projects"]
+        require(row.get("type", "review") == "review", "仅工作复盘支持 result_projects")
+        require(isinstance(projects, list) and len(projects) == len(results),
+                "result_projects 必须与 results 逐项对应，未知项目用 null 占位")
+        row["result_projects"] = [project_alias(name) for name in projects]
     if "tags" in row:
         row["tags"] = unique_tags(row["tags"])
     if "metrics" in row:
@@ -121,14 +143,11 @@ def validate(row, index, *, stored=False):
     if index:
         last = index[next(reversed(index))]
         require(end > instant(last["at"]), "截止时间须晚于最近一条记录")
-        require(any(row.get(k) != last.get(k) for k in ("results", "learning", "change", "agent", "metrics", "followups")),
+        content = ("results", "result_projects", "learning", "change", "agent", "metrics", "followups")
+        require(any(row.get(k) != last.get(k) for k in content),
                 "与上次记录内容相同，无需重复保存")
     short(row["title"])
     short(row["scope"])
-    results = row["results"]
-    require(isinstance(results, list) and 1 <= len(results) <= 6, "请提供 1 至 6 项有依据的结果")
-    for result in results:
-        short(result)
     if "learning" in row:
         validate_learning(row["learning"])
     for name in ("change", "agent"):
@@ -458,7 +477,8 @@ def matching_items(index, query, recall, purpose):
     latest = latest_feedback(index)
     for ref, row in reversed(index.items()):
         tags = row.get("tags", [])
-        common = (ref, row["scope"], row["title"], *tags)
+        projects = row.get("result_projects", [])
+        common = (ref, row["scope"], row["title"], *tags, *filter(None, projects))
         for kind, field in ITEMS.items():
             if field not in row:
                 continue
@@ -474,8 +494,11 @@ def matching_items(index, query, recall, purpose):
             detail = row[field]
             if query and not any(query in word.casefold() for word in (*common, *words(detail))):
                 continue
-            yield dict(ref=ref, kind=kind, status=status, scope=row["scope"], tags=tags,
+            hit = dict(ref=ref, kind=kind, status=status, scope=row["scope"], tags=tags,
                        detail=detail, evidence=update.get("evidence"), evidence_ref=evidence_ref)
+            if projects:
+                hit["result_projects"] = projects
+            yield hit
 
 
 def search(index, query, recall, purpose=None):
@@ -503,8 +526,8 @@ def run():
     for verb in ("export", "import"):
         goals.add_parser(verb).add_argument("file", type=Path, help="单份 Markdown 文件")
     sub.add_parser("baseline", help="空库首次设置复盘起点为当前时间")
-    sub.add_parser("pending").add_argument("query", nargs="?", default="", help="范围、标题、标签、知识点或记录编号")
-    recall = sub.add_parser("recall", help="按关键词回顾知识或已采纳、有效的 Agent 策略")
+    sub.add_parser("pending").add_argument("query", nargs="?", default="", help="项目别名、范围、标题、标签、知识点或记录编号")
+    recall = sub.add_parser("recall", help="按项目别名或关键词回顾知识或已采纳、有效的 Agent 策略")
     recall.add_argument("query")
     recall.add_argument("--for", dest="purpose", choices=("work", "learn"), help="工作优先看策略，学习只看知识")
     sub.add_parser("add").add_argument("input", help="单条 UTF-8 JSON 文件，或 - 从标准输入读取")

@@ -1,4 +1,47 @@
 /* The local learning desk shares the offline dashboard's type and colors. */
+:root{--coach-width:clamp(326px,28vw,440px)}
+body:has(#coachDialog[open]:not(:modal)) .shell{margin-right:var(--coach-width)}
+body:has(#coachDialog[open]) #coachOpen{display:none}
+#coachOpen{white-space:nowrap;gap:6px;font-size:14px}
+#coachDialog{position:fixed;inset:0 0 0 auto;margin:0;padding:0;width:var(--coach-width);max-width:100%;height:100dvh;max-height:none;overflow:hidden;border-radius:0;border-left:1px solid var(--line);background:white;z-index:4}
+#coachDialog[open]{display:flex;flex-direction:column}
+#coachDialog:modal{width:min(420px,100%);box-shadow:-12px 0 60px #10162c16}
+#coachDialog:modal::backdrop{background:#1216323d;backdrop-filter:blur(2px)}
+.coachTop{padding:0 21px;min-height:75px;border-bottom:1px solid var(--line)}
+.coachTop h2{font-size:19px;letter-spacing:-.6px}
+.coachTop h2 .icon{color:var(--primary);height:22px;width:22px}
+#coachClose{display:grid;place-items:center;width:30px;height:30px;border-radius:7px}
+#coachClose:hover,#editGoals[aria-expanded=true]{background:#f0f1fd;color:var(--primary)}
+#editGoals{color:#565d75;padding:5px 8px;border-radius:7px}
+.coachBody{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:22px;position:relative}
+#chatPane:has(#chatIntro:not([hidden])){min-height:100%;display:grid;align-content:center;padding-bottom:8%}
+.chatIntro h3{margin:0 0 7px;font-size:20px;letter-spacing:-.5px}
+.chatIntro p{font-size:14px;line-height:1.75;color:#656a80;margin-bottom:24px}
+.chatIntro button{display:flex;align-items:center;gap:10px;width:100%;font-size:14px;line-height:1.5;padding:13px;border:1px solid var(--line);border-radius:11px;margin-top:9px}
+.chatIntro button:hover{border-color:#c5c6f9;background:#f8f8ff}
+.chatIntro .icon:first-child{color:#686bdc}
+.chatIntro .icon:last-child{margin-left:auto;color:#9196ab;width:15px;transform:rotate(-40deg)}
+.coachBottom{padding:12px 17px 18px}
+.composer{border:1px solid #dfe1ea;border-radius:15px;background:white;padding:13px;box-shadow:0 4px 15px #1c214309}
+.composer:focus-within{border-color:#9b9ff1;box-shadow:0 0 0 3px #6267dc10}
+#coachDialog #question{display:block;margin:0 0 8px;padding:0 2px;border:none;resize:none;outline:none;line-height:1.65;field-sizing:content;min-height:70px;max-height:30dvh}
+#ask{padding:7px 12px;gap:5px;border-radius:9px;background:var(--primary)}
+#ask:hover{background:#343bb0}
+#ask:disabled{background:#e8eaf3;opacity:1;color:#74798f}
+#ask .icon{transform:rotate(-90deg);height:16px;width:16px}
+.coachNotice{margin:12px 3px 0;font-size:12px;color:#72788e;line-height:1.6}
+#coachStatus,#goalStatus{font-size:12px;color:var(--muted)}
+#coachStatus.error,#goalStatus.error{color:#aa362e}
+#coachDialog #goals{display:block;min-height:35vh;max-height:65vh;resize:vertical;margin:12px 0;padding:12px;outline-color:var(--primary)}
+.utterance{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;font-size:14px}
+.utterance.question{margin:0 0 20px auto;background:#eef0ff;color:#333d80;max-width:92%;width:fit-content;padding:11px 15px;border-radius:14px 14px 3px 14px}
+.utterance.answer{margin:5px 0 22px}
+[data-prepare-draft]{margin:-10px 0 24px;padding:7px 12px;border-radius:8px;background:#eef0ff}
+[data-prepare-draft]:hover{background:#e2e4ff}
+@container (min-width:911px) and (max-width:1150px){nav{gap:21px}.barInner{gap:40px}.tools{gap:12px}}
+@container (max-width:740px){.tools{gap:10px}#coachOpen{font-size:13px}#coachOpen .icon{display:none}}
+@container (max-width:390px){.brand{font-size:18px;gap:4px}.tools .action{padding:8px}.tools .icon{display:none}}
+@media(max-height:560px){.coachTop{min-height:50px}.coachBody,.coachBottom{padding:10px 16px}.coachNotice{margin-top:5px}.composer{padding:8px}#coachDialog #question{min-height:44px;max-height:18dvh}}
 #studioBar,.studioActions,.studioFoot,.studioButtons,.studioHead,.stQuick{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
 #studioBar{justify-content:space-between;margin:0 0 18px;font-size:13px}
 #studioBar button,#studioBar .textlink{gap:6px;white-space:nowrap}
@@ -61,5 +104,6 @@ body:has(#studioDialog[open]) #coachDialog [data-prepare-draft]{display:none}
 .pwExplore .advice{margin-top:10px;padding:12px 16px}
 .pwExplore #pwFormula{font-weight:600;margin:12px 0}
 .pwExplore .between:last-child{border-top:1px solid var(--line);margin-top:17px;padding-top:16px;font-size:14px}
-@media(max-width:850px){.stLessons{grid-template-columns:1fr}.stLesson .figure{max-width:150px;justify-self:end}}
-@media(max-width:740px){.stHero .heroText{width:100%}.stHero .studioButtons{margin-top:16px}.stLesson{padding:18px 16px;grid-template-columns:minmax(0,1fr) 29%}.stLesson b{margin:6px 0 10px}.stCallout{align-items:flex-start;flex-direction:column;gap:9px}.stLessons{gap:12px}#studioBar,#studioBar .studioActions{gap:12px;justify-content:flex-start;margin-left:0}#studioDialog,#powerLab{padding:18px}.studioFoot{justify-content:space-between}.stContent .studioButtons{gap:12px}#powerLab h2{font-size:18px}.pwChart{margin:12px 0}}
+@container(max-width:850px){.stLessons{grid-template-columns:1fr}.stLesson .figure{max-width:150px;justify-self:end}}
+@container(max-width:740px){.stHero .heroText{width:100%}.stHero .studioButtons{margin-top:16px}.stLesson{padding:18px 16px;grid-template-columns:minmax(0,1fr) 29%}.stLesson b{margin:6px 0 10px}.stCallout{align-items:flex-start;flex-direction:column;gap:9px}.stLessons{gap:12px}#studioBar,#studioBar .studioActions{gap:12px;justify-content:flex-start;margin-left:0}.studioFoot{justify-content:space-between}.stContent .studioButtons{gap:12px}#powerLab h2{font-size:18px}.pwChart{margin:12px 0}}
+@media(max-width:740px){#studioDialog,#powerLab{padding:18px}}

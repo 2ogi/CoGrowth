@@ -42,6 +42,48 @@ class ReviewTests(unittest.TestCase):
         draft.write_bytes(app.encode(row))
         self.call("add", str(draft))
 
+    def test_project_assignment_is_per_result_and_preserves_legacy_scope(self):
+        self.add(self.example[0])
+        projects = ["项目甲", "项目甲", "Demo B", None]
+        self.add(dict(self.example[1], type="review", results=["校验上传", "修正文档", "核查导出", "统一术语"],
+                      result_projects=["  项目甲 ", "项目甲", " Demo B", None],
+                      learning=self.learn, agent=self.agent))
+        rows = app.snapshot(self.home)["rows"]
+        self.assertEqual(len(rows), 2)
+        self.assertNotIn("result_projects", rows[0])
+        self.assertEqual(rows[1]["result_projects"], projects)
+        self.assertEqual(rows[1]["results"][2], "核查导出")
+        rendered = self.view.read_text(encoding="utf-8").split('id="data">', 1)[1].split("</script>", 1)[0]
+        self.assertEqual(json.loads(rendered)["rows"], rows)
+        self.assertEqual(json.loads(self.call("status"))["start"], self.example[1]["at"])
+        hit = json.loads(self.call("recall", "demo b", "--for", "learn"))
+        self.assertEqual(hit["result_projects"], projects)
+        self.assertEqual(hit["ref"], rows[1]["id"])
+        pending = [json.loads(line) for line in self.call("pending", "项目甲").splitlines()]
+        self.assertEqual([item["kind"] for item in pending], ["practice", "agent"])
+        self.assertEqual(self.call("pending", "None"), "")
+
+    def test_different_projects_can_have_identical_verified_results(self):
+        self.add(dict(self.example[0], result_projects=["甲"]))
+        new = dict(self.example[0], at=self.example[1]["at"], result_projects=["乙"])
+        self.add(new)
+        with self.assertRaisesRegex(ValueError, "相同"):
+            self.add(dict(new, at=self.example[2]["at"], result_projects=[" 乙 "]))
+        self.assertEqual(len(app.read_log(self.log)), 2)
+
+    def test_invalid_assignments_never_change_existing_log(self):
+        self.add(dict(self.example[0], result_projects=[None]))
+        before = self.log.read_bytes()
+        for value in (None, "甲", [], ["甲", "乙"], [""], ["  "], [False], [2],
+                      ["甲" * 49], ["甲\n乙"], ["D:\\private"], ["test@example.invalid"], ["token=example"]):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.add(dict(self.example[1], result_projects=value))
+        for kind in ("learn", "agent"):
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, "仅工作复盘"):
+                self.add(dict(self.example[1], type=kind, result_projects=["项目甲"],
+                              agent=self.agent, learning=self.learn))
+        self.assertEqual(self.log.read_bytes(), before)
+
     def test_web_retry_cli_compatibility_and_snapshot(self):
         self.add(self.example[0])
         initial = self.view.read_bytes()
